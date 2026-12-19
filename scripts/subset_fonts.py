@@ -2,11 +2,15 @@
 """
 自动扫描项目字符 → 下载原版字体 → 子集化 → 输出到 assets/fonts/
 
+字体缓存默认位于 ~/.cache/chinese-classical-fonts；可用 --cache-dir 或环境变量
+CCRS_FONT_CACHE 覆盖，HOME 未设置、为空或缓存目录不可写时回退系统临时目录。
+
 用法:
     source venv/bin/activate
     python3 scripts/subset_fonts.py               # 正常执行
     python3 scripts/subset_fonts.py --force        # 强制重下载 + 重子集化
     python3 scripts/subset_fonts.py --check-only   # 仅验证当前字体覆盖率
+    python3 scripts/subset_fonts.py --cache-dir /tmp/font-cache
 """
 
 import argparse
@@ -14,6 +18,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -21,13 +26,12 @@ try:
     from fontTools.subset import Subsetter, Options
     from fontTools.ttLib import TTFont
 except ImportError:
-    print("Error: fonttools 未安装。请运行: pip install fonttools")
-    sys.exit(1)
+    Subsetter = Options = TTFont = None
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS_FONTS = ROOT / "flutter_app" / "assets" / "fonts"
-CACHE = Path.home() / ".cache" / "chinese-classical-fonts"
-CACHE.mkdir(parents=True, exist_ok=True)
+CACHE_ENV_VAR = "CCRS_FONT_CACHE"
+CACHE_DIRNAME = "chinese-classical-fonts"
 HASH_FILE = ASSETS_FONTS / ".subset_hash"
 
 GH_API = "https://api.github.com"
@@ -96,7 +100,70 @@ def parse_args():
     p = argparse.ArgumentParser(description="字体子集化工具")
     p.add_argument("--force", action="store_true", help="强制重新下载 + 重新子集化")
     p.add_argument("--check-only", action="store_true", help="仅验证当前字体覆盖率，不做任何操作")
+    p.add_argument(
+        "--cache-dir",
+        metavar="DIR",
+        help=f"原版字体缓存目录（默认 ~/.cache/{CACHE_DIRNAME}；也可用环境变量 {CACHE_ENV_VAR}）",
+    )
     return p.parse_args()
+
+
+def _require_fonttools() -> None:
+    if TTFont is None:
+        eprint("Error: fonttools 未安装。请运行: pip install fonttools")
+        sys.exit(1)
+
+
+def _cache_override(cache_dir: str | None) -> str:
+    return (cache_dir or os.environ.get(CACHE_ENV_VAR, "")).strip()
+
+
+def _home_cache_dir() -> Path | None:
+    """$HOME 可用时返回家目录缓存路径；未设置、为空、非绝对路径或根目录时返回 None。"""
+    home = os.environ.get("HOME", "").strip()
+    if not home:
+        return None
+    path = Path(home).expanduser()
+    if not path.is_absolute() or path == Path("/"):
+        return None
+    return path / ".cache" / CACHE_DIRNAME
+
+
+def resolve_cache_dir(cache_dir: str | None = None) -> Path:
+    """解析原版字体缓存目录（不创建目录）。
+
+    优先级：--cache-dir > 环境变量 CCRS_FONT_CACHE > $HOME/.cache/chinese-classical-fonts > 系统临时目录。
+    显式路径按当前工作目录解析为绝对路径；$HOME 未设置、为空或不可用时回退系统临时目录。
+    """
+    override = _cache_override(cache_dir)
+    if override:
+        return Path(override).expanduser().resolve()
+    home_cache = _home_cache_dir()
+    if home_cache is not None:
+        return home_cache
+    return Path(tempfile.gettempdir()) / CACHE_DIRNAME
+
+
+def prepare_cache_dir(cache_dir: Path, *, explicit: bool) -> Path:
+    """创建缓存目录。
+
+    显式指定的目录不可用时报错退出；默认目录不可写时回退系统临时目录。
+    """
+    temp_cache = Path(tempfile.gettempdir()) / CACHE_DIRNAME
+    if not explicit and cache_dir != temp_cache:
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            return cache_dir
+        except OSError as e:
+            eprint(f"  [warn] 无法创建默认缓存目录 {cache_dir}: {e}，回退到 {temp_cache}")
+            cache_dir = temp_cache
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        eprint(f"  [error] 无法创建字体缓存目录 {cache_dir}: {e}")
+        eprint(f"          可用 --cache-dir 或环境变量 {CACHE_ENV_VAR} 指定可写目录")
+        sys.exit(1)
+    return cache_dir
 
 
 def _read_file_content(path: Path) -> str:
@@ -204,12 +271,12 @@ def download_file(url: str, dest: Path, desc: str = "") -> None:
         eprint()
 
 
-def _download_source_group(source: dict, force: bool) -> dict:
+def _download_source_group(source: dict, force: bool, cache_dir: Path) -> dict:
     """下载一组字体源，返回 {output_name: cache_path}"""
     result = {}
     need_download = []
     for fname in source["files"]:
-        cache_path = CACHE / fname
+        cache_path = cache_dir / fname
         if cache_path.exists() and not force:
             result[fname] = cache_path
             eprint(f"  [cached] {fname}")
@@ -224,7 +291,7 @@ def _download_source_group(source: dict, force: bool) -> dict:
     if is_zip:
         # 下载 zip 并提取
         zip_name = source["zip_asset"]
-        cache_zip = CACHE / zip_name
+        cache_zip = cache_dir / zip_name
         release = gh_latest_release(source["owner"], source["repo"],
                                      tag_override=source.get("tag_override"))
         assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
@@ -260,14 +327,14 @@ def _download_source_group(source: dict, force: bool) -> dict:
     return result
 
 
-def ensure_original_fonts(force: bool = False) -> dict:
+def ensure_original_fonts(force: bool, cache_dir: Path) -> dict:
     eprint("确保原版字体已缓存...")
     cached = {}
 
     # 1. 优先使用本地缓存（包括刚备份的原版字体）
     for fd in FONT_DEFS:
         fname = fd["output"]
-        cache_path = CACHE / fname
+        cache_path = cache_dir / fname
         if cache_path.exists() and not force:
             cached[fname] = cache_path
             eprint(f"  [cached] {fname}")
@@ -277,7 +344,7 @@ def ensure_original_fonts(force: bool = False) -> dict:
     if missing:
         eprint(f"  本地缺失 {len(missing)} 个字体，准备从网络下载...")
         for src in DOWNLOAD_SOURCES:
-            src_result = _download_source_group(src, force)
+            src_result = _download_source_group(src, force, cache_dir)
             cached.update(src_result)
 
     # 3. 最终检查
@@ -385,6 +452,9 @@ def verify_fonts(chars: set) -> bool:
 
 def main():
     args = parse_args()
+    _require_fonttools()
+    cache_dir = resolve_cache_dir(args.cache_dir)
+    explicit_cache = bool(_cache_override(args.cache_dir))
     os.chdir(ROOT)
     chars = collect_characters()
 
@@ -392,7 +462,8 @@ def main():
         ok = verify_fonts(chars)
         sys.exit(0 if ok else 1)
 
-    cached = ensure_original_fonts(force=args.force)
+    cache_dir = prepare_cache_dir(cache_dir, explicit=explicit_cache)
+    cached = ensure_original_fonts(force=args.force, cache_dir=cache_dir)
 
     old_cwd = Path.cwd()
     os.chdir(ROOT)
