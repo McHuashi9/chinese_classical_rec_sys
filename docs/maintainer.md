@@ -23,7 +23,7 @@ python3 scripts/project/export_question_id_map.py flutter_app/assets/data/classi
 # 生成题库 questions.json（可选；不跑则 questions 表为空）
 python3 scripts/project/generate_questions.py --json
 
-# 有语义改题登记时先审核映射（见“语义改题（C′ 映射）”）
+# 有语义改题登记时先审核映射（--old-db 传重建前旧库；见“语义改题（C′ 映射）”）
 python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
 
 # 建库；无 id 映射时省略 --id-map；有语义映射登记时加 --semantic-map
@@ -97,13 +97,13 @@ git add flutter_app/assets/data/classical.db flutter_app/assets/data/db_version.
 ### 登记与审核
 
 1. 生成新 `questions.json` 后写映射条目：`old_id` / `old_q_key` 取自旧库，`new_q_key` 取自新 `questions.json`。同一题再次改题时更新该条目的 `old_q_key` 与 `new_q_key`；删题时改为 `retired`。
-2. 重建前用旧库（当前已发布的内容库）审核：
+2. 重建前用旧库审核（`--old-db` 必须是待重建前的旧内容库，如尚未被新库替换的 assets 版本）：
 
    ```bash
    python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
    ```
 
-   校验 `old_q_key` 与旧库一致、`new_q_key` 在新题库唯一命中、remap 不跨篇、旧题仍在题库时不能 remap / retired。
+   校验：旧库仍存在的 `old_id`，其 `old_q_key` 必须与旧库一致；`new_q_key` 在新题库唯一命中且不是旧库其他题的 q_key；旧 q_key 仍在新题库时不能 remap / retired；remap 不跨篇（`title` + `author` 一致）。旧库已不存在的 retired `old_id` 无法核验其历史 `old_q_key`，只能依赖历史上界（`max(questions.id)` 与 `sqlite_sequence.seq` 较大值）要求 `old_id` 不超过上界，并检查 `old_q_key` 不得是旧库现役题目的 q_key（否则会指出该 q_key 现属哪个 id）。`init_data.py` 只持 id-map，对不在 id-map 的 retired 条目只能按 `max(id-map old_id) + 不在 id-map 的 retired 条目数` 做宽松上界，不校验历史空洞；严格 max+1/空洞校验以本预检为准，**发布前必做**。**不得在重建或拷贝后用新库替代旧库跑预检**：新库中 `old_id` 的 q_key 已等于 `new_q_key`，首次生效的 remap 会被判定为已生效，且跨篇检查失效。
 3. 重建时带 `--semantic-map`：
 
    ```bash
@@ -117,9 +117,9 @@ git add flutter_app/assets/data/classical.db flutter_app/assets/data/db_version.
 
 ### 效果与限制
 
-- `new_q_key` 对应新题沿用 `old_id`：用户库 `quiz_attempts` / `review_items` 的 `question_id` 不变，自动指向新题；旧作答视为已答（不重复出题），旧错题按原复习进度继续进入复习队列。remap 必须先通过旧库预检保证同篇（`title` + `author` 一致）；直接运行 `init_data.py` 不校验同篇，否则旧 `review_items.text_id` 按篇分组/过滤会失配。
-- `retired` 条目不分配新题；旧 `old_id` 计入尾部追加下界，不会被后续新题复用。用户库行不删除：`review_items` 悬空条目被复习列表/到期数/错题总数过滤隐藏；`quiz_attempts` 保留，文章“已答”计数仍可能统计该记录，文章“错题数”仍可能计入其 `review_items`（摘要的 wrong 通道不过滤悬空），这是当前 App 的已知口径。
-- 映射条目发布后保留：再次重建时已生效条目按幂等跳过；保留 `retired` 条目可维持旧 id 不复用下界。有登记条目时必须同时提供 `--id-map`。
+- `new_q_key` 对应新题沿用 `old_id`：用户库 `quiz_attempts` / `review_items` 的 `question_id` 不变，自动指向新题；旧作答视为已答（不重复出题），旧错题按原复习进度继续进入复习队列。remap 必须先通过旧库预检保证同篇（`title` + `author` 一致）；直接运行 `init_data.py` 不校验同篇，否则旧 `review_items.text_id` 按篇分组/过滤会失配。同篇与 `text_id` 分组的共同前提是文章集/顺序不变：`classical_text` 按文件枚举顺序插入、`text_id` 无映射，增删文章或换环境重建可能使 `text_id` 整体移位。
+- `retired` 条目不分配新题；旧 `old_id` 计入尾部追加下界，不会被后续新题复用。用户库行不删除：`review_items` 悬空条目被复习列表/到期数/错题总数过滤隐藏；`quiz_attempts` 保留，文章“已答”计数仍可能统计该记录，文章“错题数”仍可能计入其 `review_items`（摘要的 wrong 通道不过滤悬空），这是当前 App 的已知口径。已退休高 id 依赖旧库 `sqlite_sequence` 保留历史高水位（`init_data.py` 重建会写入）；旧库历史空洞且 `old_q_key` 从未在旧库出现时无法识别，按历史上界放行。
+- 映射条目发布后保留：再次重建时已生效条目按幂等跳过；保留 `retired` 条目可维持旧 id 不复用下界。有登记条目时必须同时提供 JSON 对象形态的 `--id-map`（`[]`/`null` 等非对象报错）；已生效 remap 在后续重建由自动 id-map 认领，首次生效的 remap 若旧 q_key 仍在新题库会被拒绝。
 
 ## 新增文章
 
