@@ -224,7 +224,7 @@ class _MyContent extends StatelessWidget {
 
   Widget _buildReviewCard(BuildContext context, int count, int total) {
     // 入口卡形状取自 CardTheme：仅描边改用强调色以标识可进入的复习入口。
-    final shape = _cardShapeWithBorder(context, context.accent);
+    final shape = cardShapeWithBorder(context, borderColor: context.accent);
     return Padding(
       padding: EdgeInsets.only(bottom: context.gapXxl),
       child: Card(
@@ -271,18 +271,4 @@ class _MyContent extends StatelessWidget {
       },
     );
   }
-}
-
-/// 以 [CardThemeData.shape] 为基底的圆角矩形，仅替换描边颜色；
-/// 主题未提供圆角矩形形状时回退到 4px 圆角。
-RoundedRectangleBorder _cardShapeWithBorder(
-    BuildContext context, Color borderColor) {
-  final base = Theme.of(context).cardTheme.shape;
-  if (base is RoundedRectangleBorder) {
-    return base.copyWith(side: base.side.copyWith(color: borderColor));
-  }
-  return RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(4),
-    side: BorderSide(color: borderColor),
-  );
 }

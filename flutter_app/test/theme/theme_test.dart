@@ -110,4 +110,49 @@ void main() {
       expect(ctx.error, theme.colorScheme.error);
     });
   });
+
+  group('cardShapeWithBorder', () {
+    testWidgets('复用 CardTheme 圆角与描边宽度，仅替换描边颜色', (tester) async {
+      final theme = AppTheme.lightTheme(ScreenSize.medium, 1.0,
+          accentColor: AppTheme.vermilion);
+      late BuildContext ctx;
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: Builder(builder: (context) {
+          ctx = context;
+          return const SizedBox.shrink();
+        }),
+      ));
+      final base = theme.cardTheme.shape! as RoundedRectangleBorder;
+      const customBorder = Color(0xFF123456);
+      final shape = cardShapeWithBorder(ctx, borderColor: customBorder);
+      expect(shape.borderRadius, base.borderRadius);
+      expect(shape.side.width, base.side.width);
+      expect(shape.side.color, customBorder);
+      // borderColor 为 null 时保留主题默认描边。
+      expect(cardShapeWithBorder(ctx), base);
+    });
+
+    testWidgets('主题未提供圆角矩形形状时回退 4px 圆角与主题边框色', (tester) async {
+      final theme = AppTheme.lightTheme(ScreenSize.medium, 1.0,
+              accentColor: AppTheme.vermilion)
+          .copyWith(cardTheme: const CardThemeData());
+      late BuildContext ctx;
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: Builder(builder: (context) {
+          ctx = context;
+          return const SizedBox.shrink();
+        }),
+      ));
+      final shape = cardShapeWithBorder(ctx);
+      expect(shape.borderRadius, BorderRadius.circular(4));
+      expect(shape.side.color, ctx.appColors.border);
+      const customBorder = Color(0xFF123456);
+      expect(
+        cardShapeWithBorder(ctx, borderColor: customBorder).side.color,
+        customBorder,
+      );
+    });
+  });
 }

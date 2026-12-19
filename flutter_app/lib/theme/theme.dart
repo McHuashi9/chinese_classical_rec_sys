@@ -452,6 +452,26 @@ extension AccentColor on BuildContext {
   Color get accent => Theme.of(this).colorScheme.primary;
 }
 
+/// 以当前主题 [CardThemeData.shape] 为基底的圆角矩形，仅替换描边颜色；
+/// 主题未提供圆角矩形形状时回退到 4px 圆角。
+///
+/// [borderColor] 为 null 时保留主题默认描边（列表卡沿用主题边框色）；
+/// 需要区分业务状态时传入强调色或成功/错误色，圆角与描边宽度仍来自主题。
+RoundedRectangleBorder cardShapeWithBorder(
+  BuildContext context, {
+  Color? borderColor,
+}) {
+  final base = Theme.of(context).cardTheme.shape;
+  if (base is RoundedRectangleBorder) {
+    if (borderColor == null) return base;
+    return base.copyWith(side: base.side.copyWith(color: borderColor));
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(4),
+    side: BorderSide(color: borderColor ?? context.appColors.border),
+  );
+}
+
 /// 响应式间距 / 尺度
 extension SpacingScale on BuildContext {
   ScreenSize get _screenSize =>

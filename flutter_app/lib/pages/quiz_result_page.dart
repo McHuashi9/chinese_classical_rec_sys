@@ -205,7 +205,7 @@ class _QuizResultPageState extends State<QuizResultPage> {
       padding: EdgeInsets.only(bottom: context.gapMedium),
       child: Card(
         margin: EdgeInsets.zero,
-        shape: _cardShapeWithBorder(context, statusColor),
+        shape: cardShapeWithBorder(context, borderColor: statusColor),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -277,20 +277,6 @@ class _QuizResultPageState extends State<QuizResultPage> {
       ),
     );
   }
-}
-
-/// 解析卡形状：以 [CardThemeData.shape] 为基底，仅替换描边颜色；
-/// 主题未提供圆角矩形形状时回退到 4px 圆角。
-RoundedRectangleBorder _cardShapeWithBorder(
-    BuildContext context, Color borderColor) {
-  final base = Theme.of(context).cardTheme.shape;
-  if (base is RoundedRectangleBorder) {
-    return base.copyWith(side: base.side.copyWith(color: borderColor));
-  }
-  return RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(4),
-    side: BorderSide(color: borderColor),
-  );
 }
 
 class _OptionTile extends StatelessWidget {

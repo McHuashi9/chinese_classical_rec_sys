@@ -120,10 +120,9 @@ class _ReviewListPageState extends State<ReviewListPage> {
       totalWrong += r.wrongCount;
     }
     // 分组卡形状/底色/描边走 CardTheme；点击水波纹沿用该圆角。
-    final shape = Theme.of(context).cardTheme.shape;
-    final inkRadius = shape is RoundedRectangleBorder
-        ? shape.borderRadius.resolve(Directionality.of(context))
-        : BorderRadius.circular(4);
+    final inkRadius = cardShapeWithBorder(context)
+        .borderRadius
+        .resolve(Directionality.of(context));
     return Padding(
       padding: EdgeInsets.only(bottom: context.gapMedium),
       child: Card(
