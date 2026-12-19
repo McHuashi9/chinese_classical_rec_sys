@@ -19,10 +19,6 @@
 #endif
 
 namespace {
-// 轮转参数（100 KiB × 3）提为具名常量。
-constexpr std::size_t kRotateMaxBytes = 100 * 1024;  // 单文件轮转阈值
-constexpr std::size_t kRotateMaxFiles = 3;           // 保留的历史文件数
-
 #ifdef __ANDROID__
 constexpr const char* kAndroidTag = "chinese_core";
 #endif
@@ -46,7 +42,7 @@ std::shared_ptr<spdlog::sinks::sink> makeFileSink(
     const std::string logFilePath = (std::filesystem::path(logPath) / logFileName).string();
 #endif
     auto file_sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
-        logFilePath, kRotateMaxBytes, kRotateMaxFiles);
+        logFilePath, Logger::kRotateMaxBytes, Logger::kRotateMaxFiles);
     file_sink->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %s(%#) %v");
     return file_sink;
 }

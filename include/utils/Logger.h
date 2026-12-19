@@ -2,6 +2,7 @@
 #define LOGGER_H
 
 #include <spdlog/spdlog.h>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,6 +20,11 @@ public:
      * @return Logger& 单例引用
      */
     static Logger& getInstance();
+
+    /// 轮转阈值：单个日志文件 1 MiB。
+    static constexpr std::size_t kRotateMaxBytes = 1024 * 1024;
+    /// 保留的历史文件数（app.1.log … app.5.log）。
+    static constexpr std::size_t kRotateMaxFiles = 5;
 
     /**
      * @brief 初始化日志系统

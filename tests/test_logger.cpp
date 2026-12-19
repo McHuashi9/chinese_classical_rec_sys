@@ -129,13 +129,24 @@ TEST_CASE("Logger 文件达到轮转阈值后生成 app.1.log", "[logger]")
     TempLoggerDir dir("rotate");
     REQUIRE(Logger::getInstance().init(dir.path.string()));
 
-    const std::string payload(200, 'x');
-    for (int i = 0; i < 700; ++i) {
+    // 按 Logger 公开常量构造 (kRotateMaxFiles + 2) × 阈值的数据：足以生成
+    // 第 kRotateMaxFiles 个历史文件并验证淘汰，且用大消息避免逐条小写入的格式开销。
+    const std::string payload(64 * 1024, 'x');
+    const std::size_t targetBytes =
+        Logger::kRotateMaxBytes * (Logger::kRotateMaxFiles + 2);
+    const std::size_t writes = targetBytes / payload.size();
+    for (std::size_t i = 0; i < writes; ++i) {
         LOG_WARN("rotate {} {}", i, payload);
     }
 
     CHECK(std::filesystem::exists(dir.path / "app.1.log"));
     CHECK(std::filesystem::exists(dir.path / "app.log"));
+    CHECK(std::filesystem::exists(
+        dir.path / ("app." + std::to_string(Logger::kRotateMaxFiles) + ".log")));
+    CHECK_FALSE(std::filesystem::exists(
+        dir.path / ("app." + std::to_string(Logger::kRotateMaxFiles + 1) + ".log")));
+    CHECK(std::filesystem::file_size(dir.path / "app.log") <= Logger::kRotateMaxBytes);
+    CHECK(std::filesystem::file_size(dir.path / "app.1.log") <= Logger::kRotateMaxBytes);
     Logger::getInstance().resetForTest();
 }
 
