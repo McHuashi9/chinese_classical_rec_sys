@@ -25,6 +25,7 @@ import 'package:chinese_classical_rec_sys/service/history_service.dart';
 import 'package:chinese_classical_rec_sys/engine/app_logger.dart';
 import 'package:chinese_classical_rec_sys/engine/ffi_call.dart';
 import 'package:chinese_classical_rec_sys/engine/db_open_error_message.dart';
+import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
 
 class AppCoordinator {
   static const currentVersion = '1.7.0';
@@ -117,11 +118,13 @@ class AppCoordinator {
     try {
       _bridge = NativeBridge.fromLib(lib);
 
-      final cPath = contentPath.toNativeUtf8(allocator: calloc);
-      final uPath = userPath.toNativeUtf8(allocator: calloc);
-      final rc = _bridge!.dbOpen(cPath, uPath);
-      calloc.free(cPath);
-      calloc.free(uPath);
+      final rc = withNativeUtf8(
+        contentPath,
+        (cPath) => withNativeUtf8(
+          userPath,
+          (uPath) => _bridge!.dbOpen(cPath, uPath),
+        ),
+      );
 
       if (rc != BridgeError.ok) {
         _dbOpenErrorCode = rc;

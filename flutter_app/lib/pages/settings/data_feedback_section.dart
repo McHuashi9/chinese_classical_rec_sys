@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:ffi/ffi.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
+import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
 import 'package:chinese_classical_rec_sys/pages/settings/about_section.dart';
 import 'package:chinese_classical_rec_sys/pages/settings/platform.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
@@ -225,9 +225,7 @@ Future<void> _exportLearningData(BuildContext context) async {
       );
       if (location == null) return;
       final path = location.path;
-      final pathPtr = path.toNativeUtf8(allocator: calloc);
-      final rc = bridge.userExport(pathPtr);
-      calloc.free(pathPtr);
+      final rc = withNativeUtf8(path, bridge.userExport);
       if (!context.mounted) return;
       if (rc == BridgeError.ok) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -242,9 +240,7 @@ Future<void> _exportLearningData(BuildContext context) async {
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/$filename');
       if (file.existsSync()) await file.delete();
-      final pathPtr = file.path.toNativeUtf8(allocator: calloc);
-      final rc = bridge.userExport(pathPtr);
-      calloc.free(pathPtr);
+      final rc = withNativeUtf8(file.path, bridge.userExport);
       if (!context.mounted) return;
       if (rc != BridgeError.ok) {
         ScaffoldMessenger.of(context).showSnackBar(

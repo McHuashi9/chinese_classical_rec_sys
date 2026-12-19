@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'package:ffi/ffi.dart';
+import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
 import 'c_types.dart';
 
 /// Dart FFI 函数表 — 绑定 libchinese_core.so 的所有 C 函数
@@ -17,17 +18,10 @@ final class NativeBridge {
 
   /// 用 Dart String 调用 db_replace，内部负责 UTF-8 指针的分配与释放。
   ///
-  /// 不改变 C ABI；供启动升级与远程同步共用，避免各自复制
-  /// `toNativeUtf8 + calloc.free` 样板。
+  /// 不改变 C ABI；供启动升级与远程同步共用。
   int dbReplaceUtf8(String newPath, String currentPath) {
-    final np = newPath.toNativeUtf8(allocator: calloc);
-    final cp = currentPath.toNativeUtf8(allocator: calloc);
-    try {
-      return dbReplace(np, cp);
-    } finally {
-      calloc.free(np);
-      calloc.free(cp);
-    }
+    return withNativeUtf8(newPath,
+        (np) => withNativeUtf8(currentPath, (cp) => dbReplace(np, cp)));
   }
 
   late final int Function(Pointer<Utf8> destPath) userExport;

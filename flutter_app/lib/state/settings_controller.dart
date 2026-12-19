@@ -1,7 +1,7 @@
-import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
+import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
 import 'package:chinese_classical_rec_sys/engine/update_checker.dart';
 import 'package:chinese_classical_rec_sys/models/version.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
@@ -91,12 +91,8 @@ class SettingsController extends ChangeNotifier {
   /// [init] 之后再下发一次，留下一条不被自身级别过滤的切换回执。
   /// 原样下发调用方给的值（归一在 [normalizeLogLevel] 完成，不在此静默改写）。
   static void applyLogLevel(NativeBridge? bridge, String level) {
-    final ptr = level.toLowerCase().toNativeUtf8(allocator: calloc);
-    try {
-      bridge?.logSetLevel(ptr);
-    } finally {
-      calloc.free(ptr);
-    }
+    if (bridge == null) return;
+    withNativeUtf8(level.toLowerCase(), bridge.logSetLevel);
   }
 
   /// 从 prefs 读取 `logLevel`（缺失或非法时 INFO）并下发（A3 + A5）。

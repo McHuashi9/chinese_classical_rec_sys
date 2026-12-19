@@ -6,6 +6,7 @@ import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
 import 'package:chinese_classical_rec_sys/models/user_profile.dart';
 
 import 'ffi_call.dart';
+import 'native_utf8.dart';
 
 /// 档案名字节上限（C 侧 name[64]，保留 1 字节 NUL；约 21 个汉字）
 const int maxProfileNameBytes = 63;
@@ -68,18 +69,15 @@ class FfiProfileRepository implements ProfileRepository {
 
   @override
   int? createProfile(String name) {
-    final ptr = name.toNativeUtf8(allocator: calloc);
-    final rc = _bridge.userCreate(ptr);
-    calloc.free(ptr);
+    final rc = withNativeUtf8(name, _bridge.userCreate);
     if (rc < 0) requireBridgeCount(rc, 'user_create');
     return rc > 0 ? rc : null;
   }
 
   @override
   int? createProfileInherit(String name, int sourceId) {
-    final ptr = name.toNativeUtf8(allocator: calloc);
-    final rc = _bridge.userCreateInherit(ptr, sourceId);
-    calloc.free(ptr);
+    final rc = withNativeUtf8(
+        name, (ptr) => _bridge.userCreateInherit(ptr, sourceId));
     if (rc < 0) requireBridgeCount(rc, 'user_create_inherit');
     return rc > 0 ? rc : null;
   }
@@ -95,9 +93,7 @@ class FfiProfileRepository implements ProfileRepository {
 
   @override
   bool renameProfile(int id, String name) {
-    final ptr = name.toNativeUtf8(allocator: calloc);
-    final rc = _bridge.userRename(id, ptr);
-    calloc.free(ptr);
+    final rc = withNativeUtf8(name, (ptr) => _bridge.userRename(id, ptr));
     if (rc == BridgeError.ok) return true;
     if (rc == BridgeError.errUser) return false;
     requireBridgeOk(rc, 'user_rename');
