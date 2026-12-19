@@ -1,6 +1,8 @@
 #include <catch_amalgamated.hpp>
 #include "c_types.h"
 #include "test_helpers.h"
+#include "database/DatabaseManager.h"
+#include "utf8_copy.h"
 #include <sqlite3.h>
 #include <cstring>
 #include <cstdlib>
@@ -12,6 +14,14 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+
+std::string repeatUtf8(const std::string& unit, size_t count)
+{
+    std::string out;
+    out.reserve(unit.size() * count);
+    for (size_t i = 0; i < count; ++i) out += unit;
+    return out;
+}
 
 // UTF-8 码点索引 → 字节偏移（mark_start/mark_len 为码点语义，std::string::substr 为字节语义）
 size_t cpToBytes(const std::string& s, size_t cpIndex)
@@ -1003,6 +1013,109 @@ TEST_CASE("bridge - text_get_annotations 完整链路", "[bridge][smoke]") {
     // 参数校验
     REQUIRE(text_get_annotations(1, nullptr, 64) == BRIDGE_ERR_GENERIC);
     REQUIRE(text_get_annotations(1, buf, 0) == BRIDGE_ERR_GENERIC);
+
+    db_close();
+}
+
+TEST_CASE("bridge - text 定长输出 UTF-8 安全截断（不劈字/恰好占满）", "[bridge]") {
+    db_close();
+    const auto [work, userPath] = quizWorkDb("text_utf8_bounds");
+    const std::string wen = "文";
+
+    // text 1：各字段覆盖恰好占满、多字节回退、超长截断三类边界
+    const std::string title = repeatUtf8(wen, 84) + "ab" + wen;          // 257 字节
+    const std::string author = repeatUtf8(wen, 42) + "a";               // 127 字节，恰好占满
+    const std::string dynasty = repeatUtf8(wen, 20) + "ab" + wen;       // 65 字节
+    const std::string source = repeatUtf8(wen, 21);                       // 63 字节，恰好占满
+    const std::string background = repeatUtf8(wen, 681) + "ab" + wen;   // 2048 字节
+    const std::string content = "a" + repeatUtf8(wen, 21845);           // 65536 字节
+    const std::string annotations = "a" + repeatUtf8(wen, 4);           // 13 字节
+    const std::string translation = "a" + repeatUtf8(wen, 2);           // 7 字节
+    {
+        DatabaseManager db;
+        REQUIRE(db.open(work));
+        REQUIRE(db.executeSQL(
+            "UPDATE classical_text SET title=?, author=?, dynasty=?, source=?, background=?,"
+            " content=?, annotations_raw=?, translation=? WHERE id=1;",
+            std::vector<SqlParam>{title, author, dynasty, source, background, content,
+                                  annotations, translation}));
+        // 另一篇：正文恰好 65535 字节（填满 65536 缓冲的可用字节，不截断）
+        const std::string exactContent = repeatUtf8(wen, 21845);  // 65535 字节
+        REQUIRE(exactContent.size() == 65535);
+        REQUIRE(db.executeSQL("INSERT INTO classical_text(id, title, content) VALUES (?, ?, ?);",
+                              std::vector<SqlParam>{100001, std::string("满缓冲"), exactContent}));
+    }
+    REQUIRE(db_open(work.c_str(), userPath.c_str()) == BRIDGE_OK);
+
+    TextDetail detail;
+    REQUIRE(text_get_detail(1, &detail) == BRIDGE_OK);
+    // title 可用 255 字节：84 汉字 + "ab" = 254；下一个汉字需 257 字节，整体回退
+    const std::string expectTitle = repeatUtf8(wen, 84) + "ab";
+    REQUIRE(std::string(detail.title) == expectTitle);
+    REQUIRE(std::strlen(detail.title) == 254);
+    REQUIRE(bridge_utf8::isValidUtf8(detail.title));
+    // author 恰好 127 字节：完整保留
+    REQUIRE(std::string(detail.author) == author);
+    REQUIRE(std::strlen(detail.author) == 127);
+    // dynasty 可用 63 字节：20 汉字 + "ab" = 62，下一个汉字放不下
+    REQUIRE(std::string(detail.dynasty) == repeatUtf8(wen, 20) + "ab");
+    REQUIRE(std::strlen(detail.dynasty) == 62);
+    // source 恰好 63 字节：完整保留
+    REQUIRE(std::string(detail.source) == source);
+    REQUIRE(std::strlen(detail.source) == 63);
+    // background 可用 2047 字节：681 汉字 + "ab" = 2045
+    REQUIRE(std::string(detail.background) == repeatUtf8(wen, 681) + "ab");
+    REQUIRE(std::strlen(detail.background) == 2045);
+    // content 可用 65535 字节："a" + 21844 汉字 = 65533（下一个汉字放不下）
+    const std::string expectContent = "a" + repeatUtf8(wen, 21844);
+    REQUIRE(std::strlen(detail.content) == 65533);
+    REQUIRE(std::string(detail.content) == expectContent);
+    REQUIRE(bridge_utf8::isValidUtf8(detail.content));
+
+    // 正文恰好占满 65535 字节：完整保留、不截断
+    TextDetail exactDetail;
+    REQUIRE(text_get_detail(100001, &exactDetail) == BRIDGE_OK);
+    REQUIRE(std::strlen(exactDetail.content) == 65535);
+    REQUIRE(std::string(exactDetail.content) == repeatUtf8(wen, 21845));
+    REQUIRE(bridge_utf8::isValidUtf8(exactDetail.content));
+
+    // text_get_all 与 text_get_detail 共用同一安全拷贝
+    TextInfo info[1];
+    REQUIRE(text_get_all(info, 1) == 1);
+    REQUIRE(info[0].id == 1);
+    REQUIRE(std::string(info[0].title) == expectTitle);
+    REQUIRE(std::string(info[0].author) == author);
+    REQUIRE(std::string(info[0].dynasty) == repeatUtf8(wen, 20) + "ab");
+    REQUIRE(std::string(info[0].source) == source);
+
+    // annotations：13 字节；缓冲可用 7 字节 → "a" + 2 汉字 = 7
+    char ann[14];
+    REQUIRE(text_get_annotations(1, ann, 8) == BRIDGE_OK);
+    REQUIRE(std::string(ann) == "a" + repeatUtf8(wen, 2));
+    REQUIRE(std::strlen(ann) == 7);
+    REQUIRE(bridge_utf8::isValidUtf8(ann));
+    // 缓冲可用 6 字节 → "a" + 1 汉字 = 4（第二个汉字需 7 字节）
+    REQUIRE(text_get_annotations(1, ann, 7) == BRIDGE_OK);
+    REQUIRE(std::string(ann) == "a" + wen);
+    REQUIRE(std::strlen(ann) == 4);
+    // 恰好占满（可用 13 字节）
+    char annExact[14];
+    REQUIRE(text_get_annotations(1, annExact, 14) == BRIDGE_OK);
+    REQUIRE(std::string(annExact) == annotations);
+    REQUIRE(std::strlen(annExact) == 13);
+
+    // translation：7 字节；缓冲可用 1/3 字节都只能放下 "a"，可用 4 字节放 "a文"
+    char trans[8];
+    REQUIRE(text_get_translation(1, trans, 2) == BRIDGE_OK);
+    REQUIRE(std::string(trans) == "a");
+    REQUIRE(text_get_translation(1, trans, 4) == BRIDGE_OK);
+    REQUIRE(std::string(trans) == "a");
+    REQUIRE(text_get_translation(1, trans, 5) == BRIDGE_OK);
+    REQUIRE(std::string(trans) == "a" + wen);
+    REQUIRE(text_get_translation(1, trans, 8) == BRIDGE_OK);
+    REQUIRE(std::string(trans) == translation);
+    REQUIRE(text_get_translation(1, trans, 1) == BRIDGE_OK);
+    REQUIRE(trans[0] == '\0');
 
     db_close();
 }

@@ -6,7 +6,6 @@
 #include "bridge_internal.h"
 
 #include <algorithm>
-#include <cstring>
 #include <string>
 
 extern "C" CHINESE_CORE_EXPORT int text_get_count()
@@ -26,14 +25,10 @@ extern "C" CHINESE_CORE_EXPORT int text_get_all(TextInfo* out, int max_count)
     for (int i = 0; i < n; i++) {
         const auto& t = (*S().texts)[i];
         out[i].id = t.getId();
-        std::strncpy(out[i].title, t.getTitle().c_str(), 255);
-        out[i].title[255] = '\0';
-        std::strncpy(out[i].author, t.getAuthor().c_str(), 127);
-        out[i].author[127] = '\0';
-        std::strncpy(out[i].dynasty, t.getDynasty().c_str(), 63);
-        out[i].dynasty[63] = '\0';
-        std::strncpy(out[i].source, t.getSource().c_str(), 63);
-        out[i].source[63] = '\0';
+        copyCString(out[i].title, sizeof(out[i].title), t.getTitle().c_str());
+        copyCString(out[i].author, sizeof(out[i].author), t.getAuthor().c_str());
+        copyCString(out[i].dynasty, sizeof(out[i].dynasty), t.getDynasty().c_str());
+        copyCString(out[i].source, sizeof(out[i].source), t.getSource().c_str());
     }
     return n;
     });
@@ -52,21 +47,18 @@ extern "C" CHINESE_CORE_EXPORT int text_get_detail(int id, TextDetail* out)
 
     const auto& text = (*S().texts)[it->second];
     out->id = text.getId();
-    std::strncpy(out->title, text.getTitle().c_str(), 255);
-    out->title[255] = '\0';
-    std::strncpy(out->author, text.getAuthor().c_str(), 127);
-    out->author[127] = '\0';
-    std::strncpy(out->dynasty, text.getDynasty().c_str(), 63);
-    out->dynasty[63] = '\0';
-    std::strncpy(out->source, text.getSource().c_str(), 63);
-    out->source[63] = '\0';
-    std::strncpy(out->background, text.getBackground().c_str(), 2047);
-    out->background[2047] = '\0';
-    if (text.getContent().size() > 65535) {
-        LOG_WARN("bridge: text_id={} 内容截断 ({} > 65535 字节)", id, text.getContent().size());
+    copyCString(out->title, sizeof(out->title), text.getTitle().c_str());
+    copyCString(out->author, sizeof(out->author), text.getAuthor().c_str());
+    copyCString(out->dynasty, sizeof(out->dynasty), text.getDynasty().c_str());
+    copyCString(out->source, sizeof(out->source), text.getSource().c_str());
+    copyCString(out->background, sizeof(out->background), text.getBackground().c_str());
+    const std::string& content = text.getContent();
+    const size_t contentWritten =
+        copyCString(out->content, sizeof(out->content), content.c_str());
+    if (contentWritten < content.size()) {
+        LOG_WARN("bridge: text_id={} 内容截断 ({} > {} 字节，UTF-8 安全边界写入 {} 字节)", id,
+                 content.size(), sizeof(out->content) - 1, contentWritten);
     }
-    std::strncpy(out->content, text.getContent().c_str(), 65535);
-    out->content[65535] = '\0';
     out->char_count = text.getCharCount();
     for (int i = 0; i < 10; i++) {
         out->difficulties[i] = text.getDifficulty(i);
@@ -82,16 +74,10 @@ extern "C" CHINESE_CORE_EXPORT int text_get_detail(int id, TextDetail* out)
 static int copyTextColumn(int id, char* out, int max_len, const std::string& value,
                           const char* label)
 {
-    int len = value.empty() ? 0 : static_cast<int>(value.size());
-    if (len >= max_len) {
-        LOG_WARN("bridge: text_id={} {} 截断 ({} > {} 字节)", id, label, len, max_len - 1);
-        len = max_len - 1;
-    }
-    if (len > 0) {
-        std::strncpy(out, value.c_str(), static_cast<size_t>(len));
-        out[len] = '\0';
-    } else {
-        out[0] = '\0';
+    const size_t written = copyCString(out, static_cast<size_t>(max_len), value.c_str());
+    if (written < value.size()) {
+        LOG_WARN("bridge: text_id={} {} 截断 ({} > {} 字节，UTF-8 安全边界写入 {} 字节)", id, label,
+                 value.size(), static_cast<size_t>(max_len) - 1, written);
     }
     return BRIDGE_OK;
 }

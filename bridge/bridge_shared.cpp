@@ -4,8 +4,8 @@
 // execRawSql 与 SqlTransaction 必须定义在同一 TU：SqlTransaction 直接依赖 execRawSql。
 
 #include "bridge_internal.h"
+#include "utf8_copy.h"
 
-#include <algorithm>
 #include <cstring>
 
 namespace {
@@ -37,12 +37,9 @@ std::mutex g_mtx;
 
 // ─── helpers ───────────────────────────────────────────────────────────────────
 
-void copyCString(char* dst, size_t dstSize, const char* src)
+size_t copyCString(char* dst, size_t dstSize, const char* src)
 {
-    if (!src || dstSize == 0) return;
-    const size_t len = std::min(dstSize - 1, std::strlen(src));
-    std::memcpy(dst, src, len);
-    dst[len] = '\0';
+    return bridge_utf8::copyBounded(dst, dstSize, src);
 }
 
 void fillQuestionRow(const Row& row, QuestionData& out)

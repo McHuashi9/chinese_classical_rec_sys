@@ -6,6 +6,7 @@
 // LearningIncrementRepository；q_key 清单 → initQKeys() 单源；事务 → SqlTransaction。
 
 #include "bridge_internal.h"
+#include "utf8_copy.h"
 
 #include "core/MathUtils.h"
 #include "utils/FeatureExtractor.h"
@@ -22,6 +23,32 @@
 #include <vector>
 
 namespace {
+
+// 档案名约束：非空、不超过 ProfileData.name 可用字节（留 1 字节 NUL）、合法 UTF-8。
+// 校验失败只记录调用点与原因，不记录档案名内容（日志脱敏契约）。
+bool isValidProfileName(const char* name, const char* caller)
+{
+    constexpr size_t kMaxNameBytes = sizeof(ProfileData{}.name) - 1;
+    if (!name) {
+        LOG_WARN("bridge: {} 非法档案名（空指针）", caller);
+        return false;
+    }
+    const std::string_view view(name);
+    if (view.empty()) {
+        LOG_WARN("bridge: {} 非法档案名（空串）", caller);
+        return false;
+    }
+    if (view.size() > kMaxNameBytes) {
+        LOG_WARN("bridge: {} 非法档案名（{} 字节 > {} 字节上限）", caller, view.size(),
+                 kMaxNameBytes);
+        return false;
+    }
+    if (!bridge_utf8::isValidUtf8(view)) {
+        LOG_WARN("bridge: {} 非法档案名（非合法 UTF-8）", caller);
+        return false;
+    }
+    return true;
+}
 
 bool isInitQKey(const std::string& key)
 {
@@ -297,8 +324,7 @@ extern "C" CHINESE_CORE_EXPORT int user_list(ProfileData* out, int max_count)
     for (int i = 0; i < n; i++) {
         std::memset(&out[i], 0, sizeof(ProfileData));
         out[i].id = profiles[i].id;
-        std::strncpy(out[i].name, profiles[i].name.c_str(), 63);
-        out[i].name[63] = '\0';
+        copyCString(out[i].name, sizeof(out[i].name), profiles[i].name.c_str());
         out[i].created_at = profiles[i].createdAt;
         out[i].last_used_at = profiles[i].lastUsedAt;
         out[i].deleted = profiles[i].deleted;
@@ -319,10 +345,7 @@ extern "C" CHINESE_CORE_EXPORT int user_create(const char* name)
 {
     return bridge_guard(g_mtx, [&]() -> int {
     if (!S().initialized) return BRIDGE_ERR_NOT_INIT;
-    if (!name || std::strlen(name) == 0 || std::strlen(name) > 63) {
-        LOG_WARN("bridge: user_create 非法档案名（空或超 63 字节）");
-        return BRIDGE_ERR_GENERIC;
-    }
+    if (!isValidProfileName(name, "user_create")) return BRIDGE_ERR_GENERIC;
     int newId = 0;
     if (!S().userRepo->createProfile(name, newId)) {
         LOG_ERROR("bridge: user_create 失败（档案名已脱敏）");
@@ -337,10 +360,7 @@ extern "C" CHINESE_CORE_EXPORT int user_create_inherit(const char* name, int sou
 {
     return bridge_guard(g_mtx, [&]() -> int {
     if (!S().initialized) return BRIDGE_ERR_NOT_INIT;
-    if (!name || std::strlen(name) == 0 || std::strlen(name) > 63) {
-        LOG_WARN("bridge: user_create_inherit 非法档案名（空或超 63 字节）");
-        return BRIDGE_ERR_GENERIC;
-    }
+    if (!isValidProfileName(name, "user_create_inherit")) return BRIDGE_ERR_GENERIC;
     int newId = 0;
     if (!S().userRepo->createProfileInherit(name, source_id, newId)) {
         LOG_ERROR("bridge: user_create_inherit 失败 source_id={}", source_id);
@@ -374,10 +394,7 @@ extern "C" CHINESE_CORE_EXPORT int user_rename(int id, const char* name)
 {
     return bridge_guard(g_mtx, [&]() -> int {
     if (!S().initialized) return BRIDGE_ERR_NOT_INIT;
-    if (!name || std::strlen(name) == 0 || std::strlen(name) > 63) {
-        LOG_WARN("bridge: user_rename 非法档案名（空或超 63 字节）");
-        return BRIDGE_ERR_GENERIC;
-    }
+    if (!isValidProfileName(name, "user_rename")) return BRIDGE_ERR_GENERIC;
     if (!S().userRepo->renameProfile(id, name)) {
         LOG_WARN("bridge: user_rename 拒绝（档案不存在/已删除/与未删除档案重名） id={}", id);
         return BRIDGE_ERR_USER;

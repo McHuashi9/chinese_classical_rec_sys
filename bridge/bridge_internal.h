@@ -77,8 +77,13 @@ static_assert(sizeof(ProfileData) == 88, "ProfileData ABI 尺寸不符，检查 
 
 // ─── 跨域共享 helper（全部定义于 bridge_shared.cpp） ────────────────────────────
 
-/** 定长缓冲拷贝：src 为 NULL/空串时只保证 dst 已被调用方清零 */
-void copyCString(char* dst, size_t dstSize, const char* src);
+/**
+ * @brief 定长缓冲 UTF-8 安全拷贝（见 bridge/utf8_copy.h）
+ *
+ * 最多写 dstSize-1 字节并补 NUL；截断点回退到字符起始字节，不劈开合法多字节字符。
+ * src 为 NULL/空串时写入空串。返回写入字节数（不含 NUL）；dst 为空或 dstSize==0 返回 0。
+ */
+size_t copyCString(char* dst, size_t dstSize, const char* src);
 
 /**
  * @brief Row → QuestionData 回填（映射体单源）

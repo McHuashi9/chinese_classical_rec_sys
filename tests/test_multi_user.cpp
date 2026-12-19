@@ -1,6 +1,7 @@
 #include <catch_amalgamated.hpp>
 #include "c_types.h"
 #include "test_helpers.h"
+#include "utf8_copy.h"
 #include "database/UserRepository.h"
 #include <sqlite3.h>
 
@@ -41,6 +42,14 @@ extern "C" {
 }
 
 namespace {
+
+std::string repeatUtf8(const std::string& unit, size_t count)
+{
+    std::string out;
+    out.reserve(unit.size() * count);
+    for (size_t i = 0; i < count; ++i) out += unit;
+    return out;
+}
 
 std::string sqliteText(const std::string& dbPath, const std::string& sql)
 {
@@ -532,6 +541,138 @@ TEST_CASE("新建档案继承 - user_create_inherit 原子复制能力与历史"
     // 源档案数据仍在
     REQUIRE(user_switch(1) == BRIDGE_OK);
     REQUIRE(history_get_total_count() == 1);
+
+    db_close();
+}
+
+TEST_CASE("多用户 - 档案名 UTF-8 合法性、63 字节上限与输出安全截断", "[multi_user]") {
+    db_close();
+    const std::string content = test_helpers::makeContentDb("mu_name_utf8");
+    const std::string user = test_helpers::makeUserDb("mu_name_utf8");
+    REQUIRE(db_open(content.c_str(), user.c_str()) == BRIDGE_OK);
+
+    const std::string wen = "文";
+    auto findProfile = [](const ProfileData* profiles, int n, int id) -> const ProfileData* {
+        for (int i = 0; i < n; ++i) {
+            if (profiles[i].id == id) return &profiles[i];
+        }
+        return nullptr;
+    };
+    ProfileData profiles[16];
+    REQUIRE(user_list(profiles, 16) == 1);
+
+    // 恰好 63 字节（21 个汉字）合法
+    const std::string name63 = repeatUtf8(wen, 21);
+    REQUIRE(name63.size() == 63);
+    const int id2 = user_create(name63.c_str());
+    REQUIRE(id2 > 1);
+    REQUIRE(user_list(profiles, 16) == 2);
+    {
+        const ProfileData* p = findProfile(profiles, 2, id2);
+        REQUIRE(p != nullptr);
+        REQUIRE(std::string(p->name) == name63);
+    }
+
+    // 64 字节（63 + ASCII 'a'）与 66 字节（22 汉字）拒绝
+    const std::string name64 = name63 + "a";
+    REQUIRE(name64.size() == 64);
+    REQUIRE(user_create(name64.c_str()) == BRIDGE_ERR_GENERIC);
+    const std::string name66 = repeatUtf8(wen, 22);
+    REQUIRE(name66.size() == 66);
+    REQUIRE(user_create(name66.c_str()) == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_list(profiles, 16) == 2);
+
+    // 20 汉字 + "abc" = 63 字节同样合法（字节而非字符计数）
+    const std::string mixed63 = repeatUtf8(wen, 20) + "abc";
+    REQUIRE(mixed63.size() == 63);
+    const int id3 = user_create(mixed63.c_str());
+    REQUIRE(id3 > 1);
+    REQUIRE(user_list(profiles, 16) == 3);
+
+    // 非法 UTF-8：建档/继承/改名三入口均返回现有错误码 BRIDGE_ERR_GENERIC
+    const std::string badNames[] = {
+        std::string("\xE4\xB8", 2),                   // 截断的 3 字节序列
+        std::string("\x80", 1),                        // 孤立续字节
+        std::string("\xC0\xAF", 2),                    // overlong
+        std::string("\xED\xA0\x80", 3),                // UTF-16 代理项
+        std::string("\xF4\x90\x80\x80", 4),            // 超出 U+10FFFF
+        std::string("\xFF", 1),                        // 非法起始字节
+        repeatUtf8(wen, 20) + std::string("\xE4\xB8", 2),  // 62 字节但尾部非法
+    };
+    for (const std::string& bad : badNames) {
+        REQUIRE(user_create(bad.c_str()) == BRIDGE_ERR_GENERIC);
+        REQUIRE(user_create_inherit(bad.c_str(), 1) == BRIDGE_ERR_GENERIC);
+        REQUIRE(user_rename(id3, bad.c_str()) == BRIDGE_ERR_GENERIC);
+    }
+    REQUIRE(user_list(profiles, 16) == 3);
+    {
+        const ProfileData* p = findProfile(profiles, 3, id3);
+        REQUIRE(p != nullptr);
+        REQUIRE(std::string(p->name) == mixed63);
+    }
+
+    // 空指针/空串同属非法档案名
+    REQUIRE(user_create(nullptr) == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_create("") == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_create_inherit(nullptr, 1) == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_rename(id3, nullptr) == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_rename(id3, "") == BRIDGE_ERR_GENERIC);
+
+    // 改名成功/失败语义：合法 63 字节可改名；64 字节拒绝且原名不变
+    const std::string renamed63 = repeatUtf8("字", 21);
+    REQUIRE(renamed63.size() == 63);
+    REQUIRE(user_rename(id3, renamed63.c_str()) == BRIDGE_OK);
+    const int id4 = user_create("小明");
+    REQUIRE(id4 > 1);
+    REQUIRE(user_rename(id4, name64.c_str()) == BRIDGE_ERR_GENERIC);
+    REQUIRE(user_list(profiles, 16) == 4);
+    {
+        const ProfileData* p3 = findProfile(profiles, 4, id3);
+        REQUIRE(p3 != nullptr);
+        REQUIRE(std::string(p3->name) == renamed63);
+        const ProfileData* p4 = findProfile(profiles, 4, id4);
+        REQUIRE(p4 != nullptr);
+        REQUIRE(std::string(p4->name) == "小明");
+    }
+
+    // 旧库/外部写入的超长档案名（绕过桥校验）：user_list 输出安全截断且不劈字
+    const std::string legacy66 = repeatUtf8(wen, 22);             // 66 字节 → 63 字节（21 汉字）
+    const std::string legacy65 = repeatUtf8(wen, 20) + "ab" + wen;  // 65 字节 → 62 字节
+    db_close();
+    {
+        sqlite3* raw = nullptr;
+        REQUIRE(sqlite3_open(user.c_str(), &raw) == SQLITE_OK);
+        sqlite3_stmt* stmt = nullptr;
+        REQUIRE(sqlite3_prepare_v2(raw,
+            "INSERT INTO profiles(name, created_at, last_used_at, deleted) VALUES (?, ?, ?, 0);",
+            -1, &stmt, nullptr) == SQLITE_OK);
+        for (const std::string& legacy : {legacy66, legacy65}) {
+            sqlite3_reset(stmt);
+            sqlite3_bind_text(stmt, 1, legacy.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(stmt, 2, 1700000000LL);
+            sqlite3_bind_int64(stmt, 3, 1700000000LL);
+            REQUIRE(sqlite3_step(stmt) == SQLITE_DONE);
+        }
+        sqlite3_finalize(stmt);
+        sqlite3_close(raw);
+    }
+    REQUIRE(db_open(content.c_str(), user.c_str()) == BRIDGE_OK);
+    REQUIRE(user_list(profiles, 16) == 6);
+    {
+        const std::string expect66 = repeatUtf8(wen, 21);
+        const std::string expect65 = repeatUtf8(wen, 20) + "ab";
+        bool saw63 = false;
+        bool saw62 = false;
+        for (int i = 0; i < 6; ++i) {
+            const std::string name(profiles[i].name);
+            REQUIRE(bridge_utf8::isValidUtf8(name));
+            REQUIRE(name.size() <= 63);
+            if (name == expect66) saw63 = true;
+            if (name == expect65) saw62 = true;
+        }
+        REQUIRE(saw63);
+        REQUIRE(saw62);
+    }
 
     db_close();
 }

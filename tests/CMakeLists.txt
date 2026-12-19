@@ -17,6 +17,7 @@ set(TEST_SOURCES
     test_statement.cpp
     test_review_scheduler.cpp
     test_logger.cpp
+    test_utf8_copy.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_shared.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_lifecycle.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_user.cpp
