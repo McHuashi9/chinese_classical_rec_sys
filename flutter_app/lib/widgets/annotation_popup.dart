@@ -2,11 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/engine/annotation_parser.dart';
 
+/// 阅读页注释浮层：展示单条或多条注释的词头、编号与正文。
+///
+/// [text] 先按 [AnnotationParser.parseEntries] 拆分：单条带词头时标题显示词头，
+/// 多条逐条展示；无词头时单条标题降级为 `注释 [n]`。正文可选中复制，内容超出
+/// 遮罩高度 60% 时在浮层内滚动；浮层宽度上限 480，位置以 [markerCenterGlobal]
+/// 为锚点并夹在遮罩边距内。
 class AnnotationPopup extends StatelessWidget {
+  /// 注释编号，仅用于标题展示（`〔n〕` 或 `注释 [n]`）。
   final int number;
+
+  /// 注释原文；词头与正文的拆分规则由 [AnnotationParser] 决定。
   final String text;
+
+  /// 关闭按钮或点击遮罩外部时的回调；直接移除 [OverlayEntry] 不触发本回调。
   final VoidCallback onDismiss;
+
+  /// 字号缩放系数：正文按 [AppTheme.bodyReadingSize] 与 [fontScale] 计算，附属标签同步缩放。
   final double fontScale;
+
+  /// 触发注释的标记在全局逻辑坐标中的锚点（通常为标记矩形底边中心），只参与定位。
   final Offset markerCenterGlobal;
 
   const AnnotationPopup({
@@ -196,6 +211,11 @@ class AnnotationPopup extends StatelessWidget {
     );
   }
 
+  /// 向最近的 [Overlay] 插入注释浮层并返回其 [OverlayEntry]。
+  ///
+  /// 用户点关闭按钮或遮罩外部时，浮层自行移除 entry 并调用一次 [onDismissed]；
+  /// 调用方在宿主销毁或切页时可直接 `entry.remove()`，此时不会收到 [onDismissed]，
+  /// 需自行清理引用。entry 不得在宿主 Overlay 销毁后继续持有或操作。
   static OverlayEntry show(
     BuildContext context,
     int number,

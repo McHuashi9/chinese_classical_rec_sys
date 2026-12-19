@@ -12,6 +12,13 @@ import 'package:chinese_classical_rec_sys/widgets/empty_state.dart';
 import 'package:chinese_classical_rec_sys/widgets/profile_avatar.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
 
+/// 我的页：能力雷达、阅读统计、错题复习入口、十维能力条与最近阅读。
+///
+/// 依赖 provider 树中的 [UserController]（当前用户、错题计数、档案信息）与
+/// [AppCoordinator]（阅读统计、最近历史、加载文章）；不拥有也不释放控制器。
+/// [UserController.user] 为空时显示加载指示；能力全零且累计阅读数为 0 时显示空态。
+/// 页面副作用只有导航：点击最近阅读会加载对应文章并切回阅读页，点击错题入口
+/// 推入 [ReviewListPage]。
 class MyPage extends StatelessWidget {
   const MyPage({super.key});
 

@@ -3,8 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
 
+/// 十维能力雷达图：主多边形表示当前能力，可选叠加文章难度层。
+///
+/// [targetValues] 长度须等于 [abilityCount]（构造时断言），每维取值按 0–1 解释，
+/// 越界值绘制前裁剪；数据更新需传入新的列表实例，页面从 0 重播 500ms 过渡。
+/// 主多边形取主题强调色；[overlayValues] 为 null 时不绘制难度层与图例，非空时
+/// 取主题成功色并以虚线轮廓 + 空心顶点绘制在能力层下层。布局取父级约束，
+/// 无界时按 400×400 回退；轴标签与图例为固定 11px 文字，按可用尺寸收缩半径，
+/// 保证标签不越出画布。
 class RadarChart extends StatefulWidget {
+  /// 十个维度的当前能力值，顺序与 [abilityLabels] 一致；长度不等于 [abilityCount]
+  /// 时构造即断言失败。
   final List<double> targetValues;
+
+  /// 可选的第二层对比值（文章难度），非空时长度须等于 [abilityCount]，否则绘制时越界。
   final List<double>? overlayValues;
 
   const RadarChart({

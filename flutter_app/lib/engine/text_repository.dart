@@ -10,12 +10,22 @@ import 'ffi_call.dart';
 /// 注释 / 译文输出缓冲区上限，与 C 侧 `text_get_*` 的 `max_len` 约定一致。
 const int _textFieldCapacity = 65536;
 
+/// 内容库文章数据访问：维护文章摘要缓存，并按需读取详情、注释与译文。
+///
+/// 持有 [NativeBridge] 引用但不接管其生命周期；调用前引擎须已完成 `db_open`。
+/// 除明确降级的情形（文章不存在返回 null、无注释/译文返回空串）外，桥返回负错误码
+/// 统一抛 [FfiException]。缓存由本对象持有，[texts] 返回不可变快照。
 class TextRepository {
   final NativeBridge _bridge;
   final List<ChineseText> _textCache = [];
 
+  /// 绑定已打开的桥；不负责桥的释放。
   TextRepository(this._bridge);
 
+  /// 重新加载全部文章摘要到缓存。
+  ///
+  /// 成功时整体替换旧缓存（重复调用覆盖而非追加），空库清空缓存；
+  /// 加载失败抛 [FfiException]，旧缓存保持不变。
   void loadTextCache() {
     final count = _bridge.textGetCount();
     if (count < 0) requireBridgeCount(count, 'text_get_count');
@@ -46,6 +56,10 @@ class TextRepository {
     calloc.free(infos);
   }
 
+  /// 读取文章详情（正文、背景、真实字数与十维难度）。
+  ///
+  /// 文章不存在（`BRIDGE_ERR_TEXT`）返回 null；其它桥错误抛 [FfiException]。
+  /// 返回对象只持有 Dart 拷贝，不引用原生缓冲区，调用方可长期持有。
   ChineseText? getTextDetail(int textId) {
     final detail = calloc<TextDetail>();
     final rc = _bridge.textGetDetail(textId, detail);
@@ -70,9 +84,16 @@ class TextRepository {
     return text;
   }
 
+  /// 读取文章原始注释串（`〔n〕内容` 序列）。
+  ///
+  /// 该篇无注释数据（`BRIDGE_ERR_TEXT`）降级为空串；其它桥错误抛 [FfiException]。
+  /// 输出上限 65536 字节，超长内容由 C 侧按 UTF-8 字符边界截断；非法 UTF-8 字节
+  /// 以替换符解码，不抛错。
   String getAnnotations(int textId) =>
       readUtf8(textId, _bridge.textGetAnnotations, 'text_get_annotations');
 
+  /// 读取文章译文原始串（含零宽标记）；无译文数据时降级为空串，
+  /// 其它错误与截断规则同 [getAnnotations]。
   String getTranslation(int textId) =>
       readUtf8(textId, _bridge.textGetTranslation, 'text_get_translation');
 
@@ -81,6 +102,8 @@ class TextRepository {
   /// [readField] 返回 `BRIDGE_OK` 时按 NUL 截断解码缓冲区（字段为空串即 `''`，属成功）；
   /// 返回 `BRIDGE_ERR_TEXT` 表示该文本或字段行不存在，静默降级为空串且不记日志；
   /// 其余错误码抛 [FfiException]。输出缓冲区由本方法分配并释放，调用方不持有原生内存。
+  /// [capacity] 为输出缓冲区字节数（默认 65536）；[readField] 须写入不超过该值的
+  /// NUL 结尾 UTF-8，未写 NUL 时解码到容量边界；非法 UTF-8 字节以降级替换符处理。
   static String readUtf8(
     int textId,
     int Function(int id, Pointer<Utf8> out, int maxLen) readField,
@@ -111,6 +134,9 @@ class TextRepository {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// 当前缓存中的文章数；[loadTextCache] 前为 0。
   int get textCount => _textCache.length;
+
+  /// 当前缓存的不可变快照；重新加载后旧快照不更新。
   List<ChineseText> get texts => List.unmodifiable(_textCache);
 }

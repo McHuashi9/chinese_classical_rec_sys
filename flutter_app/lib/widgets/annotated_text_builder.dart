@@ -5,6 +5,12 @@ import 'package:chinese_classical_rec_sys/theme/theme.dart';
 /// 阅读页富文本样式构建：把页文本、注释表与译文零宽标记转成 [TextSpan]，
 /// 并提供点击命中、选区与偏移映射所需的纯计算。
 class AnnotatedTextBuilder {
+  /// 构建一页的富文本 [TextSpan]。
+  ///
+  /// `〔n〕` 标记在 [annotations] 中有对应项时套强调色标记样式，否则保持 [baseStyle]；
+  /// 译文零宽标记包裹的文本套译文样式，标记字符本身不进入输出。
+  /// [isDark] 与 [accentColor] 只影响派生样式，[baseStyle] 决定正文字号与颜色；
+  /// 不修改入参。
   static TextSpan build(
     String pageContent,
     Map<int, String> annotations,
@@ -84,6 +90,9 @@ class AnnotatedTextBuilder {
     return spans;
   }
 
+  /// 按原始页串（含 `〔n〕` 标记）的 [offset] 查找命中的注释编号。
+  ///
+  /// 偏移不在任何 `〔n〕` 标记范围内，或该编号不在 [annotations] 中时返回 null。
   static int? findAnnotationAtOffset(
     String pageContent,
     int offset,
@@ -119,6 +128,9 @@ class AnnotatedTextBuilder {
     return painted;
   }
 
+  /// 返回编号 [number] 的首个 `〔n〕` 标记在渲染空间（去掉译文零宽标记）的选区。
+  ///
+  /// 页内无该编号标记时返回 offset 为 0 的折叠选区。
   static TextSelection markerSelection(String pageContent, int number) {
     final re = RegExp(r'〔(\d+)〕');
     for (final match in re.allMatches(pageContent)) {
