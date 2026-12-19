@@ -85,13 +85,15 @@ ruff check .                                  # Python 静态检查（本地需�
 
 venv/bin/python3 tests/python/test_init_data_transaction.py   # 数据管线事务（需先生成 build/data/questions.json）
 venv/bin/python3 tests/python/test_pipeline_hygiene.py        # 数据管线卫生（归一化/失败语义）
+venv/bin/python3 tests/python/test_question_semantic_map.py   # C′ 语义映射校验与迁移/退休流程
+venv/bin/python3 tests/python/test_sync_announcement.py       # 公告同步（作者的话保留 / id 规则 / dry-run）
 ```
 
 > Ruff 由独立 `lint.yml` 在 CI 中临时安装固定版本并执行，本地安装是可选便利；规则配置见 `pyproject.toml`。
 >
 > `flutter test` 含真实加载核心引擎的跨语言函数接口（FFI）集成测试（`test/integration/db_replace_flow_test.dart`），需先执行上面的 `cmake --build`；未构建核心（或 CI 非 Linux 作业）时自动跳过，不影响通过。
 >
-> 数据管线测试需仓库 `venv/`（含 numpy 与 pypinyin）；`test_init_data_transaction.py` 需先生成 `build/data/questions.json`。两者由 `repro-check.yml` 在题库可复现性检查后自动运行。
+> 数据管线测试需仓库 `venv/`（含 numpy 与 pypinyin）；`test_init_data_transaction.py` 需先生成 `build/data/questions.json`。数据管线测试由 `repro-check.yml` 在题库可复现性检查后自动运行；`test_sync_announcement.py` 由 `flutter-build.yml` 运行。
 
 ### 覆盖率报告（只出报告，不设门槛）
 
@@ -142,20 +144,21 @@ B7:2F:ED:D8:E8:42:52:A4:09:5B:1E:F9:B5:DE:1C:29:4F:F3:88:F3:2D:70:65:4F:0F:0C:E6
 **Python 数据管线** — 把 `articles/` 加工成 `classical.db`（建库为单事务 + 临时文件原子替换，失败时目标库逐字节不变）
 
 - `articles/` 270 篇古文数据源（anthology 202 + textbook 68）
-- `scripts/project/` 核心脚本：init_data.py（建库，`--db` 与 `--questions-json` 显式同源）· generate_questions.py（题库）· features.json（13 维特征）· publish_data.sh（发布）· bump_version.sh（发版）· gen_db_version.sh · check_questions_reproducible.sh · check_content_db.py（内容库发布校验，含外键完整性闸门）· build_ios_core.sh
+- `scripts/project/` 核心脚本：init_data.py（建库，`--db` 与 `--questions-json` 显式同源；改题重建配合 `--id-map` 与 `--semantic-map`）· generate_questions.py（题库）· features.json（13 维特征）· export_question_id_map.py（重建前导出旧题 id 映射）· question_semantic_map.py / question_semantic_map.json（C′ 语义改题映射校验与人工登记）· publish_data.sh（发布）· bump_version.sh（发版）· sync_announcement.sh（公告同步）· gen_db_version.sh · check_questions_reproducible.sh · check_content_db.py（内容库发布校验，含外键完整性闸门）· build_ios_core.sh
 - `scripts/` 辅助脚本：subset_fonts.py（字体子集化）· test_coverage_cpp.sh / summarize_cov.py（覆盖率）
 
 **Flutter 应用** — `flutter_app/`
 
 - `lib/main.dart` 启动接线（bootstrap · 全局错误兜底 · provider 装配）· `lib/app.dart` 应用壳（MaterialApp · 主题 · 截图浮层）· `lib/pages/main_shell.dart` 主壳（NavigationRail + IndexedStack）
-- `lib/bridge/` dart:ffi 绑定（ffi_bindings · c_types · 由 `error_codes.def` 生成的 bridge_error_codes.g.dart）
-- `lib/engine/` 跨语言函数接口（FFI）封装（tracker · recommendation · read_tracker · profile_repository · user_init_repository · text_repository · annotation_parser · translation_builder · update_checker · remote_db_sync · db_version · db_path_resolver · data_update_service · log_redaction · db_open_error_message · app_logger · ffi_call · one_shot_guide · algorithm_constants · chinese_festivals · lunar_calendar · github_config · announcement · feedback_mailto · feedback_submit）；FFI 负返回码统一抛 `FfiException`，空结果与失败不混用
+- `lib/format.dart` 展示格式化（下次复习时间；纯 Dart）
+- `lib/bridge/` dart:ffi 绑定与原生内存工具（ffi_bindings · c_types · 由 `error_codes.def` 生成的 bridge_error_codes.g.dart · native_utf8）
+- `lib/engine/` 跨语言函数接口（FFI）封装（tracker · recommendation · read_tracker · profile_repository · user_init_repository · text_repository（文本缓存与详情/注释/译文读取）· annotation_parser（纯解析，无 Flutter 依赖；样式构建在 `widgets/annotated_text_builder.dart`）· translation_builder · update_checker · remote_db_sync · db_version · db_path_resolver · data_update_service · log_redaction · db_open_error_message · app_logger · ffi_call · one_shot_guide · algorithm_constants · chinese_festivals · lunar_calendar · github_config · announcement · feedback_mailto · feedback_submit）；FFI 负返回码统一抛 `FfiException`，空结果与失败不混用
 - `lib/models/` user · user_profile · text · question · version · reading_view_data
 - `lib/state/` 7 个控制器（coordinator · navigation · reading · settings · user · screenshot · startup）
 - `lib/service/` history_service · app_screenshot
-- `lib/theme/` AppTheme —— 颜色/字体 Token 与组件主题（主按钮 filledButtonTheme、弹窗 dialogTheme；强调色用户可调：context.accent = ColorScheme.primary）
+- `lib/theme/` AppTheme —— 颜色/字体 Token 与组件主题（主按钮 filledButtonTheme、弹窗 dialogTheme、卡片描边 helper `cardShapeWithBorder`；强调色用户可调：context.accent = ColorScheme.primary）
 - `lib/pages/` main_shell · read_hub · article_detail · my · settings · quiz · quiz_result · review_list · init_onboarding · init_result · welcome_page；`lib/pages/settings/` 五卡分区（about · profile · appearance · logging · data_feedback；platform 为平台判定 helper）
-- `lib/widgets/` reading_frame · original_text_view · radar_chart · dimension_bar · annotation_popup · marked_sentence · stats_card · recent_reading_list · text_card · empty_state · dialogs · announcement_dialog · festival_dialog · feedback_dialog · spotlight_overlay · init_quiz_guide_overlay · init_tutorial_overlay · accent_color_picker · font_scale_selector · profile_avatar · profile_dialogs · simple_markdown · screenshot_overlay
+- `lib/widgets/` reading_frame · original_text_view · annotated_text_builder（阅读富文本构建）· reading_paginator（视图侧分页度量）· radar_chart · dimension_bar · annotation_popup · marked_sentence · stats_card · recent_reading_list · text_card · empty_state · dialogs · announcement_dialog · festival_dialog · feedback_dialog · spotlight_overlay · init_quiz_guide_overlay · init_tutorial_overlay · accent_color_picker · font_scale_selector · profile_avatar · profile_dialogs · simple_markdown · screenshot_overlay
 - `assets/` 字体子集化产物（思源宋体 · LXGW 文楷 · HarmonyOS Sans）· 内置 classical.db · icon/app_icon.png · data/announcement.md
 
 **Cloudflare Worker 骨架（预研）** — `worker/`（`wrangler.toml` + `src/index.js`）：当前只做本地反馈接收链路（字段校验 + 写 Cloudflare R2）；限流与服务端转发未实现。
