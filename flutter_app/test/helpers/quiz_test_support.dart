@@ -25,8 +25,8 @@ import 'package:chinese_classical_rec_sys/theme/theme.dart';
 /// 答题相关 widget 测试的公共脚手架。
 ///
 /// 只收模板化、与断言语义无关的部分：视口尺寸、伪题目内存块、
-/// provider/主题包装。业务 fake（tracker/coordinator 子类）留在各自用例文件，
-/// 避免把测试语义藏进共享文件。
+/// provider/主题包装、页面挂载与初始化模式包装。业务 fake（tracker/coordinator
+/// 子类）留在各自用例文件，避免把测试语义藏进共享文件。
 
 /// 固定答题页测试视口（逻辑尺寸 [width]×[height]），退出时自动复位。
 ///
