@@ -13,8 +13,8 @@ const int _textFieldCapacity = 65536;
 /// 内容库文章数据访问：维护文章摘要缓存，并按需读取详情、注释与译文。
 ///
 /// 持有 [NativeBridge] 引用但不接管其生命周期；调用前引擎须已完成 `db_open`。
-/// 除明确降级的情形（文章不存在返回 null、无注释/译文返回空串）外，桥返回负错误码
-/// 统一抛 [FfiException]。缓存由本对象持有，[texts] 返回不可变快照。
+/// 除明确降级的情形（文章不存在返回 null、注释/译文不可读返回空串）外，桥返回负
+/// 错误码统一抛 [FfiException]。缓存由本对象持有，[texts] 返回不可变快照。
 class TextRepository {
   final NativeBridge _bridge;
   final List<ChineseText> _textCache = [];
@@ -84,15 +84,19 @@ class TextRepository {
     return text;
   }
 
-  /// 读取文章原始注释串（`〔n〕内容` 序列）。
+  /// 读取文章原始注释串（`〔n〕内容` 序列，条目按换行分隔）。
   ///
-  /// 该篇无注释数据（`BRIDGE_ERR_TEXT`）降级为空串；其它桥错误抛 [FfiException]。
+  /// 文本行不存在或列查询失败（`BRIDGE_ERR_TEXT`）时静默降级为空串且不记日志；
+  /// 列值为 NULL/空串时返回空串（`BRIDGE_OK`）。其它桥错误抛 [FfiException]。
   /// 输出上限 65536 字节，超长内容由 C 侧按 UTF-8 字符边界截断；非法 UTF-8 字节
   /// 以替换符解码，不抛错。
   String getAnnotations(int textId) =>
       readUtf8(textId, _bridge.textGetAnnotations, 'text_get_annotations');
 
-  /// 读取文章译文原始串（含零宽标记）；无译文数据时降级为空串，
+  /// 读取文章原始译文串（按空行分段，不含零宽标记）；零宽标记由
+  /// `TranslationBuilder.buildInterleaved` 在运行时注入。
+  ///
+  /// 文本行不存在或列查询失败（`BRIDGE_ERR_TEXT`）时静默降级为空串且不记日志；
   /// 其它错误与截断规则同 [getAnnotations]。
   String getTranslation(int textId) =>
       readUtf8(textId, _bridge.textGetTranslation, 'text_get_translation');
@@ -100,7 +104,7 @@ class TextRepository {
   /// 读取 C 侧写入定长缓冲区的 UTF-8 字段（[getAnnotations] / [getTranslation] 共用）。
   ///
   /// [readField] 返回 `BRIDGE_OK` 时按 NUL 截断解码缓冲区（字段为空串即 `''`，属成功）；
-  /// 返回 `BRIDGE_ERR_TEXT` 表示该文本或字段行不存在，静默降级为空串且不记日志；
+  /// 返回 `BRIDGE_ERR_TEXT` 表示文本行不存在或列查询失败，静默降级为空串且不记日志；
   /// 其余错误码抛 [FfiException]。输出缓冲区由本方法分配并释放，调用方不持有原生内存。
   /// [capacity] 为输出缓冲区字节数（默认 65536）；[readField] 须写入不超过该值的
   /// NUL 结尾 UTF-8，未写 NUL 时解码到容量边界；非法 UTF-8 字节以降级替换符处理。

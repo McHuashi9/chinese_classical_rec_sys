@@ -61,7 +61,7 @@ void main() {
       expect(logs, isEmpty);
     });
 
-    test('字段为空串（BRIDGE_OK + 首字节 NUL）：返回空串', () {
+    test('列值为空串（BRIDGE_OK + 首字节 NUL）：返回空串', () {
       final result = readField(
         BridgeError.ok,
         (out, maxLen) => _writeCString(out, '', maxLen),
@@ -99,9 +99,9 @@ void main() {
       expect(result, contains('\uFFFD'));
     });
 
-    // C 侧 text_get_annotations / text_get_translation：文本或字段行不存在返回
-    // BRIDGE_ERR_TEXT；字段为 NULL/空串则返回 BRIDGE_OK + 空串。
-    test('BRIDGE_ERR_TEXT：文本或字段行不存在时静默降级为空串且不记日志', () {
+    // C 侧 text_get_annotations / text_get_translation：文本行不存在或列查询失败
+    // 返回 BRIDGE_ERR_TEXT；列值为 NULL/空串则返回 BRIDGE_OK + 空串。
+    test('BRIDGE_ERR_TEXT：文本行不存在或列查询失败时静默降级为空串且不记日志', () {
       final result = readField(
         BridgeError.errText,
         (out, maxLen) => _writeCString(out, '不应被读取', maxLen),

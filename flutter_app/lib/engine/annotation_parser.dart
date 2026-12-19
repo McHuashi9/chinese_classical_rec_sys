@@ -15,18 +15,20 @@ class ParsedEntry {
 class AnnotationParser {
   /// 把 `〔n〕内容` 原文标注串解析为 编号 → 释义 映射。
   ///
-  /// 释义截到下一个 `〔` 或串尾并去除首尾空白；没有 `〔n〕` 标记的文本被忽略；
+  /// 释义截到下一个条目标记（`〔n〕`）或串尾并去除首尾空白；`注〔n〕` 这类行内交叉
+  /// 引用不算条目标记，保留在释义内且不覆盖被引用编号。没有条目标记的文本被忽略；
   /// 空串返回空 map。
   static Map<int, String> parse(String raw) {
     if (raw.isEmpty) return {};
-    final re = RegExp(r'〔(\d+)〕(.+?)(?=〔|$)', dotAll: true);
+    final re = RegExp(r'(?<!注)〔(\d+)〕(.+?)(?=(?<!注)〔|$)', dotAll: true);
     final matches = re.allMatches(raw);
     return {for (final m in matches) int.parse(m[1]!): m[2]!.trim()};
   }
 
   /// 解析单条注释的词头与正文：先匹配语文课本 `[词]内容`，再匹配古文观止 `词：内容`。
   ///
-  /// 两种格式都不匹配或词头为空时，`headword` 为空串、`content` 保留整段原文。
+  /// 两种格式都不匹配或词头为空时，`headword` 为空串、`content` 保留整段原文并去除
+  /// 首尾空白。
   static ParsedEntry parseEntry(String entry) {
     final textbookRe = RegExp(r'^\[(.+?)\](.*)');
     final textbookMatch = textbookRe.firstMatch(entry);
@@ -52,14 +54,14 @@ class AnnotationParser {
       }
     }
 
-    return ParsedEntry(headword: '', content: entry);
+    return ParsedEntry(headword: '', content: entry.trim());
   }
 
   /// 按全角空格（`\u3000`）切分一条注释并合并无词头续段。
   ///
-  /// 带词头的片段开启新条目；无词头片段并入相邻条目正文（首条之前并入首条，
-  /// 其余并入上一条），片段间保留全角空格。整段都无词头时归为一条 `headword` 为空、
-  /// `content` 为合并原文的记录；空串或纯空白返回空列表。
+  /// 带词头的片段开启新条目；首个带词头片段之前的无词头片段只并入该条正文（只产生
+  /// 一条记录），其余无词头片段并入上一条；片段间以单个全角空格连接。整段都无词头
+  /// 时归为一条 `headword` 为空、`content` 为合并原文的记录；空串或纯空白返回空列表。
   static List<ParsedEntry> parseEntries(String entry) {
     final chunks = entry
         .split('\u3000')
@@ -69,39 +71,24 @@ class AnnotationParser {
     if (chunks.isEmpty) return const [];
 
     final results = <ParsedEntry>[];
-    var pending = '';
+    final leading = <String>[];
     for (final chunk in chunks) {
       final parsed = parseEntry(chunk);
       if (parsed.headword.isNotEmpty) {
-        if (pending.isNotEmpty) {
-          if (results.isNotEmpty) {
-            results[results.length - 1] = ParsedEntry(
-              headword: results.last.headword,
-              content: '${results.last.content}\u3000$pending',
-            );
-          } else {
-            results.add(ParsedEntry(
-              headword: parsed.headword,
-              content: '$pending\u3000${parsed.content}',
-            ));
-          }
-          pending = '';
-        }
-        results.add(parsed);
+        final content = [
+          if (leading.isNotEmpty) leading.join('\u3000'),
+          if (parsed.content.isNotEmpty) parsed.content,
+        ].join('\u3000');
+        results.add(ParsedEntry(headword: parsed.headword, content: content));
+        leading.clear();
       } else if (results.isNotEmpty) {
         results[results.length - 1] = ParsedEntry(
           headword: results.last.headword,
           content: '${results.last.content}\u3000${parsed.content}',
         );
       } else {
-        pending += '$chunk\u3000';
+        leading.add(chunk);
       }
-    }
-    if (pending.isNotEmpty && results.isNotEmpty) {
-      results[results.length - 1] = ParsedEntry(
-        headword: results.last.headword,
-        content: '${results.last.content}\u3000$pending',
-      );
     }
     if (results.isEmpty) {
       results.add(ParsedEntry(headword: '', content: chunks.join('\u3000')));

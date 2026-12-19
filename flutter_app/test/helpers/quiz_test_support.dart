@@ -25,8 +25,9 @@ import 'package:chinese_classical_rec_sys/theme/theme.dart';
 /// 答题相关 widget 测试的公共脚手架。
 ///
 /// 只收模板化、与断言语义无关的部分：视口尺寸、伪题目内存块、
-/// provider/主题包装、页面挂载与初始化模式包装。业务 fake（tracker/coordinator
-/// 子类）留在各自用例文件，避免把测试语义藏进共享文件。
+/// provider/主题包装、页面挂载与初始化模式包装，以及模拟成功判分的共享
+/// [FakeQuizTracker]。业务 fake（coordinator 子类、失败轨迹 tracker 等）留在各自
+/// 用例文件，避免把测试语义藏进共享文件。
 
 /// 固定答题页测试视口（逻辑尺寸 [width]×[height]），退出时自动复位。
 ///
@@ -227,8 +228,8 @@ Future<UserController> pumpInitQuiz(
 
 /// 模拟成功判分的 tracker：走真实 [UserController.submitQuiz]，只替换 C++ 判题。
 ///
-/// 默认第 1 题判对、其余判错（覆盖“答错入复习队列”一类断言）；
-/// 需要其他判分序列时子类化并覆写 [applyQuiz]。
+/// 默认第 1 题判对、其余判错（覆盖“答错入复习队列”一类断言）；`failFrom > 0`
+/// 时批量提交抛 FFI 失败。需要其他判分序列时子类化并覆写 [applyQuizBatch]。
 class FakeQuizTracker implements QuizTracker {
   FakeQuizTracker();
 

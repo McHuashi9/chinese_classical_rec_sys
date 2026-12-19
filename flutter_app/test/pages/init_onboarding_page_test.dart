@@ -264,8 +264,9 @@ void main() {
     expect(find.text('严先生祠堂记'), findsOneWidget);
   });
 
-  testWidgets('详情缺失时回退列表摘要：清单走 30s 兜底，进入阅读仍按 id 拉详情', (tester) async {
-    // 仅在按 id 取详情失败时回退到列表摘要（charCount=0 → 30s 兜底）。
+  testWidgets('详情读取失败回退列表摘要（30s）；进入阅读重试详情成功并采用真实字数', (tester) async {
+    // getInitTexts() 详情读取失败时回退列表摘要（charCount=0 → 30s 兜底）；
+    // 进入阅读时按 id 重新拉详情，重试成功则阅读页采用详情真实字数（10 → 4s）。
     coord.initTexts = [
       ChineseText(
         id: 41,
@@ -288,6 +289,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('暂无内容'), findsNothing);
+    expect(find.text('内容41'), findsOneWidget);
+    expect(find.text('还需阅读 4s'), findsOneWidget);
     expect(find.text('严先生祠堂记'), findsOneWidget);
   });
 
