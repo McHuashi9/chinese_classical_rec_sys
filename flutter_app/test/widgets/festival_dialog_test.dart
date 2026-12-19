@@ -1,8 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chinese_classical_rec_sys/engine/chinese_festivals.dart';
-import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/festival_dialog.dart';
+import 'dialog_test_utils.dart';
 
 void main() {
   testWidgets('节日弹窗展示标题与诗文，且没有“以后不再弹出”选项', (tester) async {
@@ -14,23 +13,11 @@ void main() {
       subtitle: '农历七月初七 · 鹊桥仙·纤云弄巧',
       content: '金风玉露一相逢',
     );
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
-          accentColor: AppTheme.vermilion),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: FilledButton(
-              onPressed: () => FestivalDialog.show(context, festival: festival),
-              child: const Text('打开节日弹窗'),
-            ),
-          ),
-        ),
-      ),
-    ));
-
-    await tester.tap(find.text('打开节日弹窗'));
-    await tester.pumpAndSettle();
+    await openDialogFromButton(
+      tester,
+      buttonLabel: '打开节日弹窗',
+      onPressed: (context) => FestivalDialog.show(context, festival: festival),
+    );
 
     expect(find.text('七夕快乐'), findsOneWidget);
     expect(find.text('金风玉露一相逢'), findsOneWidget);

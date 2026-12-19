@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chinese_classical_rec_sys/engine/announcement.dart';
-import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/announcement_dialog.dart';
 import 'package:chinese_classical_rec_sys/widgets/simple_markdown.dart';
+import 'dialog_test_utils.dart';
 
 /// 弹窗渲染用例的固定文案：弹窗只负责渲染，正文由调用方提供。
 /// 不再引用引擎里的兜底公告——那份兜底文案已删除（公告唯一真相源是 asset）。
@@ -22,28 +22,16 @@ Future<void> _openDialog(
   AnnouncementMode initialMode = AnnouncementMode.always,
   ValueChanged<AnnouncementMode>? onModeChanged,
 }) async {
-  await tester.pumpWidget(MaterialApp(
-    theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
-        accentColor: AppTheme.vermilion),
-    home: Builder(
-      builder: (context) => Scaffold(
-        body: Center(
-          child: FilledButton(
-            onPressed: () => AnnouncementDialog.show(
-              context,
-              announcement: _fixtureAnnouncement,
-              initialMode: initialMode,
-              onModeChanged: onModeChanged,
-            ),
-            child: const Text('打开公告'),
-          ),
-        ),
-      ),
+  await openDialogFromButton(
+    tester,
+    buttonLabel: '打开公告',
+    onPressed: (context) => AnnouncementDialog.show(
+      context,
+      announcement: _fixtureAnnouncement,
+      initialMode: initialMode,
+      onModeChanged: onModeChanged,
     ),
-  ));
-
-  await tester.tap(find.text('打开公告'));
-  await tester.pumpAndSettle();
+  );
 }
 
 void main() {
@@ -96,26 +84,14 @@ void main() {
       id: 'test',
       markdown: '## 版本改动\n\n- **加粗** 与 `logs/`',
     );
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
-          accentColor: AppTheme.vermilion),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: FilledButton(
-              onPressed: () => AnnouncementDialog.show(
-                context,
-                announcement: announcement,
-              ),
-              child: const Text('打开公告'),
-            ),
-          ),
-        ),
+    await openDialogFromButton(
+      tester,
+      buttonLabel: '打开公告',
+      onPressed: (context) => AnnouncementDialog.show(
+        context,
+        announcement: announcement,
       ),
-    ));
-
-    await tester.tap(find.text('打开公告'));
-    await tester.pumpAndSettle();
+    );
 
     expect(find.text('版本改动'), findsOneWidget);
     expect(find.textContaining('加粗'), findsOneWidget);
@@ -137,25 +113,14 @@ void main() {
         .toList();
     expect(bullets, isNotEmpty, reason: '版本改动至少应有一条可见条目');
 
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
-          accentColor: AppTheme.vermilion),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: FilledButton(
-              onPressed: () => AnnouncementDialog.show(
-                context,
-                announcement: announcement,
-              ),
-              child: const Text('打开公告'),
-            ),
-          ),
-        ),
+    await openDialogFromButton(
+      tester,
+      buttonLabel: '打开公告',
+      onPressed: (context) => AnnouncementDialog.show(
+        context,
+        announcement: announcement,
       ),
-    ));
-    await tester.tap(find.text('打开公告'));
-    await tester.pumpAndSettle();
+    );
 
     expect(find.text('作者的话'), findsOneWidget);
     expect(find.byType(SimpleMarkdown), findsOneWidget);
