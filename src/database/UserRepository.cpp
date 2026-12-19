@@ -285,8 +285,8 @@ bool UserRepository::saveUser(const User& user, int userId) {
     for (int i = 0; i < 10; ++i) {
         params.emplace_back(user.getQuizCount(i));
     }
-    // TODO(维护者): last_read_time 是 INTEGER 列，这里按 double 绑定；改 int64 会改变行为，需单独回归。
-    params.emplace_back(static_cast<double>(user.getLastReadTime()));
+    // last_read_time 为 INTEGER 列：按 int64 绑定避免 double 精度回环（>2^53 的秒级值会丢低位）
+    params.emplace_back(static_cast<int64_t>(user.getLastReadTime()));
 
     return db->executeSQL(
 "INSERT INTO user (id, "

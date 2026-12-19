@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <set>
@@ -137,6 +138,41 @@ TEST_CASE("多用户 - 默认档案与档案 CRUD（新档案未初始化）", "
     REQUIRE(user_switch(id2) == BRIDGE_ERR_USER);
 
     db_close();
+}
+
+TEST_CASE("多用户 - last_read_time 大时间戳经桥保存/读取不丢精度", "[multi_user]") {
+    db_close();
+    if constexpr (sizeof(time_t) >= 8) {
+        const std::string content = test_helpers::makeContentDb("mu_big_ts");
+        const std::string user = test_helpers::makeUserDb("mu_big_ts");
+        REQUIRE(db_open(content.c_str(), user.c_str()) == BRIDGE_OK);
+
+        UserData u;
+        REQUIRE(user_load(&u) == BRIDGE_OK);
+        const int64_t bigTs = 9007199254740993LL;  // 2^53+1：经 double 会丢低位
+        u.last_read_time = bigTs;
+        REQUIRE(user_save(&u) == BRIDGE_OK);
+        REQUIRE(sqliteText(user, "SELECT typeof(last_read_time) FROM user WHERE id = 1;") == "integer");
+        REQUIRE(sqliteText(user, "SELECT last_read_time FROM user WHERE id = 1;") ==
+                "9007199254740993");
+
+        // 重开库：db_open 会经 getUser → 遗忘 → saveUser 往返
+        db_close();
+        REQUIRE(db_open(content.c_str(), user.c_str()) == BRIDGE_OK);
+        UserData loaded;
+        REQUIRE(user_load(&loaded) == BRIDGE_OK);
+        REQUIRE(loaded.last_read_time == bigTs);
+
+        // 切档案再切回：loadUserForActive 再次读写同一时间戳
+        const int id2 = user_create("时间戳档案");
+        REQUIRE(id2 > 1);
+        REQUIRE(user_switch(id2) == BRIDGE_OK);
+        REQUIRE(user_switch(1) == BRIDGE_OK);
+        REQUIRE(user_load(&loaded) == BRIDGE_OK);
+        REQUIRE(loaded.last_read_time == bigTs);
+
+        db_close();
+    }
 }
 
 TEST_CASE("多用户 - 删除档案后学习数据彻底清除", "[multi_user]") {

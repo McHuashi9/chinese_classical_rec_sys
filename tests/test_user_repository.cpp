@@ -15,6 +15,16 @@
 
 namespace {
 
+namespace fs = std::filesystem;
+
+std::string workDir(const std::string& tag)
+{
+    const std::string dir = std::string(TEST_DB_PATH) + "." + tag + ".dir";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir;
+}
+
 User makeDistinctUser()
 {
     User u;
@@ -100,5 +110,118 @@ TEST_CASE("UserRepository::getUser：全列映射、NULL 列保持调用方值�
         UserRepository closedRepo(&closedDb);
         User u;
         REQUIRE_FALSE(closedRepo.getUser(u, 1));
+    }
+}
+
+TEST_CASE("UserRepository::saveUser/getUser：last_read_time int64 往返与旧库值回归",
+          "[repository][user]") {
+    SECTION("int64 绑定：以 INTEGER 存储，大值不丢精度") {
+        DatabaseManager db;
+        REQUIRE(db.open(":memory:"));
+        UserRepository repo(&db);
+        REQUIRE(repo.initTable());
+
+        const auto verifyRoundtrip = [&](int64_t ts) {
+            User u;
+            u.setAbility(0, 0.42);
+            u.setLastReadTime(static_cast<time_t>(ts));
+            REQUIRE(repo.saveUser(u, 1));
+
+            std::vector<Row> rows;
+            REQUIRE(db.queryRows(
+                "SELECT typeof(last_read_time) AS t, last_read_time AS v FROM user WHERE id = 1;",
+                rows));
+            REQUIRE(rows.size() == 1);
+            REQUIRE(rows[0].text("t") == "integer");
+            REQUIRE(rows[0].integer("v") == ts);
+
+            User loaded;
+            REQUIRE(repo.getUser(loaded, 1));
+            REQUIRE(static_cast<int64_t>(loaded.getLastReadTime()) == ts);
+            REQUIRE(loaded.getAbility(0) == Catch::Approx(0.42));
+        };
+
+        verifyRoundtrip(0);
+        verifyRoundtrip(1700000000LL);  // int32 范围内的秒级时间戳
+        if constexpr (sizeof(time_t) >= 8) {
+            verifyRoundtrip(4102444800LL);        // > 2^31 的秒级时间戳
+            verifyRoundtrip(9007199254740993LL);  // 2^53+1：double 绑定会丢低位
+        }
+
+        // UPSERT 更新同一行，不产生重复行
+        std::vector<Row> rows;
+        REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM user WHERE id = 1;", rows));
+        REQUIRE(rows[0].integer("n") == 1);
+    }
+
+    SECTION("旧库值回归：旧 schema 直写的 int64 时间戳可读、可再保存") {
+        const std::string dir = workDir("user_ts_legacy");
+        const std::string path = dir + "/legacy_user.db";
+        std::error_code ec;
+        fs::remove(path, ec);
+
+        const bool wideTime = sizeof(time_t) >= 8;
+        const int64_t legacyTs = wideTime ? 4102444800LL : 1700000000LL;
+        const int64_t bigTs = 9007199254740993LL;  // 2^53+1
+
+        // 旧库：只有 10 维能力 + last_read_time（其余列由 initTable 按列存在性补齐）
+        DatabaseManager setup;
+        REQUIRE(setup.open(path));
+        REQUIRE(setup.executeSQL(
+            "CREATE TABLE user (id INTEGER PRIMARY KEY, "
+            "d1_ability REAL DEFAULT 0.0, d2_ability REAL DEFAULT 0.0, "
+            "d3_ability REAL DEFAULT 0.0, d4_ability REAL DEFAULT 0.0, "
+            "d5_ability REAL DEFAULT 0.0, d6_ability REAL DEFAULT 0.0, "
+            "d7_ability REAL DEFAULT 0.0, d8_ability REAL DEFAULT 0.0, "
+            "d9_ability REAL DEFAULT 0.0, d10_ability REAL DEFAULT 0.0, "
+            "last_read_time INTEGER DEFAULT 0);"));
+        REQUIRE(setup.executeSQL(
+            "INSERT INTO user (id, d1_ability, last_read_time) VALUES (?, ?, ?);",
+            std::vector<SqlParam>{1, 0.5, legacyTs}));
+        if (wideTime) {
+            REQUIRE(setup.executeSQL(
+                "INSERT INTO user (id, last_read_time) VALUES (?, ?);",
+                std::vector<SqlParam>{2, bigTs}));
+        }
+        setup.close();
+
+        DatabaseManager db;
+        REQUIRE(db.open(path));
+        UserRepository repo(&db);
+        REQUIRE(repo.initTable());
+
+        User loaded;
+        REQUIRE(repo.getUser(loaded, 1));
+        REQUIRE(static_cast<int64_t>(loaded.getLastReadTime()) == legacyTs);
+        if (wideTime) {
+            User big;
+            REQUIRE(repo.getUser(big, 2));
+            REQUIRE(static_cast<int64_t>(big.getLastReadTime()) == bigTs);
+        }
+
+        // 再保存新时间戳：落库为 INTEGER，重开仍精确
+        const int64_t newTs = wideTime ? 4102444801LL : 1700000001LL;
+        loaded.setLastReadTime(static_cast<time_t>(newTs));
+        REQUIRE(repo.saveUser(loaded, 1));
+        std::vector<Row> rows;
+        REQUIRE(db.queryRows(
+            "SELECT typeof(last_read_time) AS t, last_read_time AS v FROM user WHERE id = 1;",
+            rows));
+        REQUIRE(rows.size() == 1);
+        REQUIRE(rows[0].text("t") == "integer");
+        REQUIRE(rows[0].integer("v") == newTs);
+        db.close();
+
+        DatabaseManager reopenedDb;
+        REQUIRE(reopenedDb.open(path));
+        UserRepository reopenedRepo(&reopenedDb);
+        User reopened;
+        REQUIRE(reopenedRepo.getUser(reopened, 1));
+        REQUIRE(static_cast<int64_t>(reopened.getLastReadTime()) == newTs);
+        if (wideTime) {
+            User big;
+            REQUIRE(reopenedRepo.getUser(big, 2));
+            REQUIRE(static_cast<int64_t>(big.getLastReadTime()) == bigTs);
+        }
     }
 }
