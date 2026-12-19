@@ -293,7 +293,10 @@ def init_database(db_path: str, id_map: dict | None = None,
     semantic_map_path: C′ 语义映射 JSON（question_semantic_map.py 格式）。提供时
     把 remap 条目的 old_id 沿用到 new_q_key 对应新题（用户库 question_id 记录
     无需迁移），retired 条目的 old_id 计入尾部追加下界；非空映射必须同时提供
-    id_map。映射非法时建库失败，目标库不变。
+    合法 id_map（JSON 对象）。init_data 只持有 id-map，对已不在旧库的 retired
+    条目只能按 max(id-map old_id) + 该类条目数 做宽松上界；严格历史上界与空洞
+    校验以 question_semantic_map.py --old-db 预检为准。映射非法时建库失败，
+    目标库不变。
 
     整个建库（schema → 清空 → 写入 → user_version → 纯净断言）在单个事务内完成，
     且先写到 <db>.tmp、提交成功后再原子替换目标库：任何失败都回到运行前状态。
@@ -302,6 +305,9 @@ def init_database(db_path: str, id_map: dict | None = None,
     目标库与 <db>.tmp 都不动。
     """
     start_time = time.time()
+    if id_map is not None and not isinstance(id_map, dict):
+        print("id-map 校验失败: id-map 必须是 JSON 对象（q_key → old_id）")
+        return False
     semantic_entries = []
     if semantic_map_path:
         try:
@@ -441,9 +447,11 @@ def init_database(db_path: str, id_map: dict | None = None,
                     for line in str(e).splitlines():
                         print(f"  {line}")
                     raise
-            # id 对齐：--id-map（{q_key: 旧 id}）命中则沿用旧 id，新题从 max+1 尾部追加
+            # id 对齐：--id-map（{q_key: 旧 id}）命中则沿用旧 id，新题从尾部追加
             # （保证老用户 quiz_attempts/review_items 的 question_id 引用不漂移）
             used_ids = set()
+            # 尾部追加下界：旧 id-map 全部 old_id 与语义映射 retired old_id 的最大值 + 1
+            # （remap 的 old_id 必在旧 id-map 中；不在 id-map 的退休 old_id 由 plan.retired_ids 覆盖）
             floor_ids = list(id_map.values()) if id_map else []
             if plan is not None:
                 floor_ids.extend(plan.retired_ids)
@@ -513,6 +521,8 @@ def init_database(db_path: str, id_map: dict | None = None,
                 print(f"语义映射条目 {len(plan.entries)} 条:")
                 for line in format_plan_report(plan):
                     print(f"  {line}")
+                print("提示: init_data 仅按 id-map 校验旧 id；严格历史上限/空洞校验以 "
+                      "question_semantic_map.py --old-db 预检为准")
         else:
             if semantic_entries:
                 raise FileNotFoundError(f"语义映射需要题库文件: {questions_file}")
@@ -588,7 +598,14 @@ def main():
 
     id_map = None
     if args.id_map:
-        id_map = json.loads(Path(args.id_map).read_text(encoding="utf-8"))
+        try:
+            id_map = json.loads(Path(args.id_map).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"id-map 读取失败: {e}")
+            sys.exit(1)
+        if not isinstance(id_map, dict):
+            print("id-map 校验失败: id-map 必须是 JSON 对象（q_key → old_id）")
+            sys.exit(1)
 
     print(f"工作目录: {os.getcwd()}")
     print(f"数据库: {args.db}")

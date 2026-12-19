@@ -20,6 +20,14 @@ retired 条目不分配任何新题；其 old_id 计入尾部追加下界，保�
 条目在发布后保留：再次重建时已生效条目按幂等处理；若同一题再次改题，更新该条目的
 old_q_key（为当前旧库 q_key）与 new_q_key；删题则改为 retired。
 
+旧 id 校验边界：`--old-db` 以旧库 `max(questions.id)` 与 `sqlite_sequence.seq`
+的较大值为历史上界；旧库已不存在的 retired old_id 必须不超过上界，且其 old_q_key
+不得是旧库现役题目的 q_key（否则说明 old_id 登记错位）。旧库历史空洞且 old_q_key
+从未在旧库出现时无法识别，只能按历史上界放行。
+init_data.py 只持有 id-map，无法得知历史空洞/真实上界；对不在 id-map 的 retired
+条目只能按 `max(id-map old_id) + 不在 id-map 的退休条目数` 做宽松上界。发布前必须
+运行 `--old-db` 预检（严格 max+1 与空洞校验以它为准），且不得用新库替代旧库跑预检。
+
 用法（发布前审核）：
     python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
     python3 scripts/project/question_semantic_map.py --id-map build/data/question_id_map.json
@@ -69,11 +77,6 @@ class SemanticPlan:
     retired_ids: list[int] = field(default_factory=list)
     applied_retire_old_ids: list[int] = field(default_factory=list)
     already_retired_old_ids: list[int] = field(default_factory=list)
-
-    @property
-    def next_id_floor(self) -> int:
-        """尾部追加 id 下界：大于已退休 id 与本次迁移 id，避免旧 id 被复用。"""
-        return max([*self.retired_ids, *self.remap_by_qkey.values()], default=0) + 1
 
 
 def _check_q_key(value: object, label: str, errors: list[str]) -> bool:
@@ -206,35 +209,72 @@ def _index_new_rows(new_rows: object) -> dict[str, dict]:
 
 
 def build_semantic_plan(entries: list[SemanticEntry], id_map: dict | None,
-                        new_rows: list[dict]) -> SemanticPlan:
+                        new_rows: list[dict], ceiling: int | None = None) -> SemanticPlan:
     """校验人工映射与旧 id-map / 新题库的一致性，产出本次重建执行计划。
 
     remap 条目把 new_q_key 的新题分配给 old_id（旧物理 id 沿用）；retired 条目
-    不分配新题，并把 old_id 计入 next_id_floor。已生效的条目幂等跳过。
+    不分配新题，并把 old_id 留给调用方计入尾部追加下界。已生效的条目幂等跳过。
+
+    id_map: 自动 id-map 的 {q_key: old_id}；None 仅允许 entries 为空（首次建库无 id-map），
+    非 dict 一律报错。
+    ceiling: 旧库历史上界（max questions.id 与 sqlite_sequence.seq 较大值，由
+    validate_with_old_db 传入）。为 None 时退回宽松上界：max(id-map old_id) +
+    旧库已不存在的 retired 条目数，仅用于 init_data 只持 id-map 的场景；严格
+    max+1/空洞校验必须跑 question_semantic_map.py --old-db。
     """
     plan = SemanticPlan(entries=list(entries))
     errors: list[str] = []
-    old_by_id = invert_id_map(id_map or {})
+    if id_map is None:
+        if entries:
+            raise SemanticMapError("登记了语义映射条目时必须提供旧库 id-map（JSON 对象）")
+        old_by_id: dict[int, str] = {}
+    else:
+        old_by_id = invert_id_map(id_map)
+        if entries and not old_by_id:
+            raise SemanticMapError("旧库 id-map 为空，无法校验语义映射（请确认导出文件）")
     old_q_keys = set(old_by_id.values())
+    old_qkey_to_id = {q_key: old_id for old_id, q_key in old_by_id.items()}
+    if ceiling is not None:
+        if not isinstance(ceiling, int) or isinstance(ceiling, bool) or ceiling < 0:
+            raise SemanticMapError(f"ceiling 必须是非负整数，实际 {ceiling!r}")
+        retire_ceiling = ceiling
+    else:
+        absent_retire_count = sum(
+            1 for e in entries if e.kind == "retire" and e.old_id not in old_by_id)
+        retire_ceiling = max(old_by_id, default=0) + absent_retire_count
     new_by_key = _index_new_rows(new_rows)
     for e in entries:
         current = old_by_id.get(e.old_id)
+        owner = old_qkey_to_id.get(e.old_q_key)
         if e.kind == "remap":
             assert e.new_q_key is not None
             if current is None:
-                errors.append(
-                    f"old_id={e.old_id}: 不在旧库；remap 只能沿用旧库中仍存在的题目 id")
+                if owner is not None:
+                    errors.append(
+                        f"old_id={e.old_id}: 不在旧库；登记的 old_q_key={e.old_q_key} 是旧库现役 "
+                        f"id={owner} 的 q_key，疑似 old_id 登记错误（请改为正确 old_id，或确认该题"
+                        "已改题并同步 old_q_key/new_q_key）")
+                else:
+                    errors.append(
+                        f"old_id={e.old_id}: 不在旧库；remap 只能沿用旧库中仍存在的题目 id"
+                        "（旧库历史上已删除的 id 无法再继承，请改用 retired 并让新题使用新 id）")
             elif current == e.new_q_key:
-                if e.new_q_key in new_by_key:
+                if owner is not None:
+                    errors.append(
+                        f"old_id={e.old_id}: 旧库已是 new_q_key={e.new_q_key}，但登记 old_q_key={e.old_q_key} "
+                        f"属于旧库现役 id={owner}（old_q_key 与 old_id 不符）")
+                elif e.new_q_key in new_by_key:
                     plan.already_applied_remaps.append(e.old_id)
                 else:
                     errors.append(
                         f"old_id={e.old_id}: 旧库已是 new_q_key={e.new_q_key}，但新题库无此 q_key"
                         "（该题已再次改题或被删除：请更新映射条目或改为 retired）")
             elif current != e.old_q_key:
+                owner_hint = f"（登记的 old_q_key 属于旧库 id={owner}）" if owner is not None else ""
                 errors.append(
                     f"old_id={e.old_id}: 旧库 q_key={current} 与登记 old_q_key={e.old_q_key} "
-                    "不一致（若已再次改题，请把 old_q_key 更新为当前旧库 q_key、new_q_key 更新为新 q_key）")
+                    f"不一致{owner_hint}（若已再次改题，请把 old_q_key 更新为当前旧库 q_key、"
+                    "new_q_key 更新为新 q_key）")
             elif e.new_q_key not in new_by_key:
                 errors.append(f"old_id={e.old_id}: new_q_key={e.new_q_key} 不在新题库")
             elif e.new_q_key in old_q_keys:
@@ -247,25 +287,30 @@ def build_semantic_plan(entries: list[SemanticEntry], id_map: dict | None,
                 plan.remap_by_qkey[e.new_q_key] = e.old_id
                 plan.applied_remap_old_ids.append(e.old_id)
         else:
-            plan.retired_ids.append(e.old_id)
             if current is None:
-                plan.already_retired_old_ids.append(e.old_id)
+                if owner is not None:
+                    errors.append(
+                        f"old_id={e.old_id}: 不在旧库；登记的 old_q_key={e.old_q_key} 是旧库现役 "
+                        f"id={owner} 的 q_key，疑似 old_id 登记错误（请改为正确 old_id，或确认该题"
+                        "已改题并同步 old_q_key/new_q_key）")
+                elif e.old_id > retire_ceiling:
+                    errors.append(
+                        f"old_id={e.old_id}: 不在旧库且超过旧库历史上界 {retire_ceiling}，"
+                        "疑似登记错误或漏登其他退休 id（严格上界以旧库 max(id) 与 sqlite_sequence 为准）")
+                else:
+                    plan.already_retired_old_ids.append(e.old_id)
+                    plan.retired_ids.append(e.old_id)
             elif current != e.old_q_key:
+                owner_hint = f"（登记的 old_q_key 属于旧库 id={owner}）" if owner is not None else ""
                 errors.append(
-                    f"old_id={e.old_id}: 旧库 q_key={current} 与登记 old_q_key={e.old_q_key} 不一致")
+                    f"old_id={e.old_id}: 旧库 q_key={current} 与登记 old_q_key={e.old_q_key} "
+                    f"不一致{owner_hint}")
             elif e.old_q_key in new_by_key:
                 errors.append(
                     f"old_id={e.old_id}: 旧题仍在新题库中，不能 retired；改题请登记 new_q_key 继承旧 id，删题请先从题库移除")
             else:
                 plan.applied_retire_old_ids.append(e.old_id)
-    # 已退休（旧库无此 id）的条目必须落在旧库历史上界之内，防止错登大 id 顶高尾部下界
-    max_old_id = max(old_by_id, default=0)
-    retire_count = sum(1 for e in entries if e.kind == "retire")
-    for e in entries:
-        if e.kind == "retire" and e.old_id not in old_by_id and e.old_id > max_old_id + retire_count:
-            errors.append(
-                f"old_id={e.old_id}: 不在旧库且大于旧库最大 id={max_old_id} + 退休条目数={retire_count}，"
-                "疑似登记错误或存在未登记的退休 id")
+                plan.retired_ids.append(e.old_id)
     if errors:
         raise SemanticMapError("\n".join(errors))
     return plan
@@ -285,8 +330,8 @@ def load_new_rows(path: str | Path) -> list[dict]:
     return rows
 
 
-def old_db_to_id_map(old_db: str | Path) -> tuple[dict[str, int], dict[int, dict]]:
-    """从旧内容库现算 q_key→id 与 id→题目元数据（与 export_question_id_map.py 同算法）。"""
+def _read_old_db(old_db: str | Path) -> tuple[dict[str, int], dict[int, dict], int]:
+    """读取旧库：现算 q_key→id、id→元数据与历史上界（max(id) 与 sqlite_sequence 较大值）。"""
     p = Path(old_db)
     if not p.is_file():
         raise SemanticMapError(f"找不到旧库: {p}")
@@ -299,10 +344,20 @@ def old_db_to_id_map(old_db: str | Path) -> tuple[dict[str, int], dict[int, dict
             SELECT q.id, t.title, t.author, q.q_type, q.stem, q.options, q.answer_index
             FROM questions q JOIN classical_text t ON q.text_id = t.id
         """).fetchall()
+        max_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM questions").fetchone()[0] or 0
+        seq = 0
+        try:
+            row = conn.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name='questions'").fetchone()
+            if row is not None and isinstance(row[0], int):
+                seq = row[0]
+        except sqlite3.Error:
+            seq = 0  # 老库可能没有 sqlite_sequence，回退到 max(questions.id)
     except sqlite3.Error as e:
         raise SemanticMapError(f"旧库查询失败 {p}: {e}") from e
     finally:
         conn.close()
+    ceiling = max(int(max_id), seq)
     id_map: dict[str, int] = {}
     meta: dict[int, dict] = {}
     for qid, title, author, q_type, stem, options, ans_idx in rows:
@@ -315,14 +370,24 @@ def old_db_to_id_map(old_db: str | Path) -> tuple[dict[str, int], dict[int, dict
             raise SemanticMapError(f"旧库 q_key={q_key} 重复（id={id_map[q_key]} 与 {qid}）")
         id_map[q_key] = qid
         meta[qid] = {"title": title or "", "author": author or "", "q_key": q_key}
+    return id_map, meta, ceiling
+
+
+def old_db_to_id_map(old_db: str | Path) -> tuple[dict[str, int], dict[int, dict]]:
+    """从旧内容库现算 q_key→id 与 id→题目元数据（与 export_question_id_map.py 同算法）。"""
+    id_map, meta, _ceiling = _read_old_db(old_db)
     return id_map, meta
 
 
 def validate_with_old_db(entries: list[SemanticEntry], old_db: str | Path,
                          new_rows: list[dict]) -> SemanticPlan:
-    """带旧库的完整校验：除 build_semantic_plan 外，remap 必须同篇（标题+作者一致）。"""
-    old_id_map, old_meta = old_db_to_id_map(old_db)
-    plan = build_semantic_plan(entries, old_id_map, new_rows)
+    """带旧库的完整校验：除 build_semantic_plan 外，remap 必须同篇（标题+作者一致）。
+
+    旧库历史上界取 max(questions.id) 与 sqlite_sequence.seq 的较大值；旧库已不存在的
+    retired old_id 必须不超过该上界，且不得登记旧库现役题目的 q_key。
+    """
+    old_id_map, old_meta, ceiling = _read_old_db(old_db)
+    plan = build_semantic_plan(entries, old_id_map, new_rows, ceiling=ceiling)
     new_by_key = _index_new_rows(new_rows)
     errors: list[str] = []
     for e in entries:
@@ -382,9 +447,13 @@ def main() -> int:
             id_map = {}
             if id_map_path:
                 try:
-                    id_map = json.loads(Path(id_map_path).read_text(encoding="utf-8"))
+                    loaded_id_map = json.loads(Path(id_map_path).read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError) as e:
                     raise SemanticMapError(f"id-map 无法解析: {id_map_path}: {e}") from e
+                if not isinstance(loaded_id_map, dict):
+                    raise SemanticMapError(
+                        f"id-map 必须是 JSON 对象（q_key → old_id）: {id_map_path}")
+                id_map = loaded_id_map
             plan = build_semantic_plan(entries, id_map, new_rows)
     except SemanticMapError as e:
         for line in str(e).splitlines():
