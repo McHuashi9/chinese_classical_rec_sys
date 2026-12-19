@@ -35,6 +35,12 @@ import time
 from pathlib import Path
 
 from feature_normalization import FEATURE_KEYS, percentile_normalize
+from question_semantic_map import (
+    SemanticMapError,
+    build_semantic_plan,
+    format_plan_report,
+    load_semantic_map,
+)
 
 # Fix Windows console encoding for Chinese characters
 if sys.stdout.encoding != 'utf-8':
@@ -274,7 +280,7 @@ def create_tables(conn: sqlite3.Connection) -> bool:
 
 
 def init_database(db_path: str, id_map: dict | None = None,
-                  questions_json: str = "") -> bool:
+                  questions_json: str = "", semantic_map_path: str = "") -> bool:
     """初始化数据库并导入数据
 
     id_map: {q_key: 旧 id} 映射（export_question_id_map.py 导出）。
@@ -284,6 +290,11 @@ def init_database(db_path: str, id_map: dict | None = None,
     questions_json: 题库 JSON 路径。显式给出时锚定该文件（保证与 --db 同批次）；
     留空时沿用默认 build/data/questions.json（与 --db 路径无关，向后兼容）。
 
+    semantic_map_path: C′ 语义映射 JSON（question_semantic_map.py 格式）。提供时
+    把 remap 条目的 old_id 沿用到 new_q_key 对应新题（用户库 question_id 记录
+    无需迁移），retired 条目的 old_id 计入尾部追加下界；非空映射必须同时提供
+    id_map。映射非法时建库失败，目标库不变。
+
     整个建库（schema → 清空 → 写入 → user_version → 纯净断言）在单个事务内完成，
     且先写到 <db>.tmp、提交成功后再原子替换目标库：任何失败都回到运行前状态。
 
@@ -291,6 +302,18 @@ def init_database(db_path: str, id_map: dict | None = None,
     目标库与 <db>.tmp 都不动。
     """
     start_time = time.time()
+    semantic_entries = []
+    if semantic_map_path:
+        try:
+            semantic_entries = load_semantic_map(semantic_map_path)
+        except SemanticMapError as e:
+            print("语义映射校验失败:")
+            for line in str(e).splitlines():
+                print(f"  {line}")
+            return False
+        if semantic_entries and not id_map:
+            print("语义映射校验失败: 登记了语义映射条目时必须同时提供 --id-map（旧库映射）")
+            return False
     db_dir = os.path.dirname(db_path)
     if db_dir and not os.path.exists(db_dir):
         os.makedirs(db_dir, exist_ok=True)
@@ -409,10 +432,23 @@ def init_database(db_path: str, id_map: dict | None = None,
                            cursor.execute("SELECT title, id FROM classical_text").fetchall()}
             with open(questions_file, encoding="utf-8") as f:
                 rows = json.load(f)
+            plan = None
+            if semantic_entries:
+                try:
+                    plan = build_semantic_plan(semantic_entries, id_map, rows)
+                except SemanticMapError as e:
+                    print("语义映射校验失败:")
+                    for line in str(e).splitlines():
+                        print(f"  {line}")
+                    raise
             # id 对齐：--id-map（{q_key: 旧 id}）命中则沿用旧 id，新题从 max+1 尾部追加
             # （保证老用户 quiz_attempts/review_items 的 question_id 引用不漂移）
             used_ids = set()
-            next_id = (max(id_map.values()) + 1) if id_map else None
+            floor_ids = list(id_map.values()) if id_map else []
+            if plan is not None:
+                floor_ids.extend(plan.retired_ids)
+            next_id = (max(floor_ids) + 1) if floor_ids else None
+            applied_remaps: set[str] = set()
             for r in rows:
                 tid = None
                 # 优先 (title, author) 匹配（如 郑伯克段于鄢 有《左传》/《穀梁传》两篇同名）
@@ -431,6 +467,12 @@ def init_database(db_path: str, id_map: dict | None = None,
                     qid = id_map[q_key]
                     if qid in used_ids:  # 防御：映射重复/新行 q_key 冲突
                         qid = None
+                if qid is None and plan is not None and q_key in plan.remap_by_qkey:
+                    mapped = plan.remap_by_qkey[q_key]
+                    if mapped in used_ids:
+                        raise RuntimeError(f"语义映射 old_id={mapped} 已被其他题目占用")
+                    qid = mapped
+                    applied_remaps.add(q_key)
                 if qid is None and next_id is not None:
                     qid = next_id
                 if qid is not None:
@@ -452,14 +494,28 @@ def init_database(db_path: str, id_map: dict | None = None,
                      r.get("mark_start", -1), r.get("mark_len", 0), q_key),
                 )
                 q_imported += 1
+            if plan is not None:
+                missing = sorted(set(plan.remap_by_qkey) - applied_remaps)
+                if missing:
+                    raise RuntimeError(f"语义映射目标题未入库（title/author 未匹配文章）: {missing}")
+                reused = sorted(set(plan.retired_ids) & used_ids)
+                if reused:
+                    raise RuntimeError(f"已退休 old_id 被分配给新题: {reused}")
             if next_id is not None:
                 # 自增序列对齐：未来 AUTOINCREMENT 从当前最大 id+1 继续
+                seq_max = max([*used_ids, *(plan.retired_ids if plan is not None else [])], default=0)
                 cursor.execute("DELETE FROM sqlite_sequence WHERE name='questions'")
                 cursor.execute("INSERT INTO sqlite_sequence(name, seq) VALUES ('questions', ?)",
-                               (max(used_ids, default=0),))
+                               (seq_max,))
             print(f"题库导入: {q_imported} 题（来源 {questions_file}"
                   f"{'，id-map 对齐 ' + str(len(used_ids)) + ' 题' if next_id is not None else ''}）")
+            if plan is not None:
+                print(f"语义映射条目 {len(plan.entries)} 条:")
+                for line in format_plan_report(plan):
+                    print(f"  {line}")
         else:
+            if semantic_entries:
+                raise FileNotFoundError(f"语义映射需要题库文件: {questions_file}")
             if questions_json:
                 # 显式指定的题库缺失＝配置错误：直接失败回滚，避免静默产出无题库库
                 raise FileNotFoundError(f"题库文件不存在: {questions_file}")
@@ -525,6 +581,9 @@ def main():
     ap.add_argument("--questions-json", default="",
                     help="题库 JSON 路径（默认 build/data/questions.json，与 --db 路径无关）；"
                          "自定义 --db 时显式给出，避免库与题库来自两个批次")
+    ap.add_argument("--semantic-map", default="",
+                    help="C′ 语义映射 JSON（question_semantic_map.py）；改题干/答案的题"
+                         "沿用旧 id 或登记退休，需与 --id-map 配合")
     args = ap.parse_args()
 
     id_map = None
@@ -534,7 +593,7 @@ def main():
     print(f"工作目录: {os.getcwd()}")
     print(f"数据库: {args.db}")
 
-    success = init_database(args.db, id_map, args.questions_json)
+    success = init_database(args.db, id_map, args.questions_json, args.semantic_map)
 
     if success:
         print("数据初始化成功！")

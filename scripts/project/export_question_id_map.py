@@ -9,6 +9,8 @@
   与当前算法不一致会导致 id 认领失配、复习数据漂移；现算保证两边同算法。
 - 重建前须先让旧库 = 内容已更新的当前库（或与目标内容指纹一致），
   否则内容指纹改变（如改题干）的题会认领失败 → 尾部追加新 id
+- 改过 q_key 输入字段（stem/answer/title/author/q_type）的题不在此映射中：需要
+  沿用旧 id 时改用 question_semantic_map.json + init_data.py --semantic-map
 输出供 init_data.py --id-map 使用：旧题认领旧 id，新题尾部追加，
 老用户 quiz_attempts/review_items 的 question_id 引用不漂移。
 """
