@@ -52,6 +52,12 @@ void main() {
     expect(id, isNull);
     expect(logs.join('\n'), contains('createProfile 失败'));
     expect(logs.join('\n'), isNot(contains('非常敏感的档案名')));
+    expect(
+      logs.every((line) => RegExp(r'^\d+:\[[^:\]]+:\d+\] ').hasMatch(line)),
+      isTrue,
+      reason: '每条日志都应带调用点标识：$logs',
+    );
+    expect(logs.join('\n'), contains('[user_controller.dart:'));
     ctrl.dispose();
   });
 
@@ -72,6 +78,7 @@ void main() {
 
     expect(logs.join('\n'), contains('applyReadingEffect 跳过'));
     expect(logs.join('\n'), contains('remoteSyncDb 跳过'));
+    expect(logs.join('\n'), contains('[coordinator.dart:'));
 
     coord.dispose();
   });

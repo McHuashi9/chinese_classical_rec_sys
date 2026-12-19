@@ -3,6 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
 import 'package:chinese_classical_rec_sys/engine/app_logger.dart';
 
+/// 去掉 debugPrint 的级别与调用点前缀，返回消息正文。
+String _bodyOf(String line) =>
+    line.replaceFirst(RegExp(r'^\[(?:DEBUG|INFO|WARN|ERROR)\] \[[^\]]+\] '), '');
+
+void _logThroughHelper() {
+  AppLogger().info('helper');
+}
+
 void main() {
   late DebugPrintCallback originalDebugPrint;
   late List<String> printed;
@@ -35,7 +43,9 @@ void main() {
     test('走 debugPrint，同时进入内存缓冲', () {
       AppLogger().warn('FFI load failed');
 
-      expect(printed, contains('[WARN] FFI load failed'));
+      expect(printed, hasLength(1));
+      expect(printed.single, startsWith('[WARN] [app_logger_test.dart:'));
+      expect(printed.single, endsWith('] FFI load failed'));
       expect(AppLogger().pendingCount, 1);
     });
 
@@ -45,12 +55,12 @@ void main() {
       AppLogger().warn('w');
       AppLogger().error('e');
 
-      expect(printed, [
-        '[DEBUG] d',
-        '[INFO] i',
-        '[WARN] w',
-        '[ERROR] e',
-      ]);
+      expect(printed, hasLength(4));
+      expect(printed.map(_bodyOf).toList(), ['d', 'i', 'w', 'e']);
+      expect(printed[0], startsWith('[DEBUG] [app_logger_test.dart:'));
+      expect(printed[1], startsWith('[INFO] [app_logger_test.dart:'));
+      expect(printed[2], startsWith('[WARN] [app_logger_test.dart:'));
+      expect(printed[3], startsWith('[ERROR] [app_logger_test.dart:'));
     });
 
     test('通道未就绪时 flushPending 保留缓冲、不回放', () {
@@ -71,12 +81,14 @@ void main() {
 
       AppLogger().info('hello');
 
-      expect(delivered, ['1:hello']);
+      expect(delivered, hasLength(1));
+      expect(delivered.single, startsWith('1:[app_logger_test.dart:'));
+      expect(delivered.single, endsWith('] hello'));
       expect(AppLogger().pendingCount, 0);
       expect(printed, isEmpty);
     });
 
-    test('回放保持入队顺序并清空缓冲', () {
+    test('回放保持入队顺序与调用点前缀并清空缓冲', () {
       AppLogger().error('e1');
       AppLogger().info('i2');
       final replayed = <String>[];
@@ -85,7 +97,11 @@ void main() {
 
       AppLogger().flushPending();
 
-      expect(replayed, ['3:e1', '1:i2']);
+      expect(replayed, hasLength(2));
+      expect(replayed[0], startsWith('3:[app_logger_test.dart:'));
+      expect(replayed[0], endsWith('] e1'));
+      expect(replayed[1], startsWith('1:[app_logger_test.dart:'));
+      expect(replayed[1], endsWith('] i2'));
       expect(AppLogger().pendingCount, 0);
     });
 
@@ -105,6 +121,7 @@ void main() {
       expect(() => AppLogger().error('x'), returnsNormally);
       expect(AppLogger().pendingCount, 0);
       expect(printed.single, startsWith('[ERROR] (日志写入失败'));
+      expect(printed.single, endsWith('] x'));
     });
   });
 
@@ -124,10 +141,105 @@ void main() {
       AppLogger().flushPending();
 
       expect(replayed.length, kAppLoggerPendingCapacity);
-      expect(replayed.first.$2, 'm50');
-      expect(replayed.last.$2, 'm${total - 1}');
+      expect(replayed.first.$2, startsWith('[app_logger_test.dart:'));
+      expect(replayed.first.$2, endsWith('] m50'));
+      expect(replayed.last.$2, startsWith('[app_logger_test.dart:'));
+      expect(replayed.last.$2, endsWith('] m${total - 1}'));
       expect(replayed.every((entry) => entry.$1 == 1), isTrue);
       expect(AppLogger().pendingCount, 0);
+    });
+  });
+
+  group('调用点标识（B7）', () {
+    test('消息前缀为 [文件基名:行号]，取自 AppLogger 之外的首个调用帧', () {
+      final delivered = <String>[];
+      AppLogger().sinkOverride = (_, message) => delivered.add(message);
+
+      AppLogger().info('caller');
+
+      expect(delivered, hasLength(1));
+      final match =
+          RegExp(r'^\[([^:\]]+):(\d+)\] caller$').firstMatch(delivered.single);
+      expect(match, isNotNull, reason: '前缀应为 [文件基名:行号]：${delivered.single}');
+      expect(match!.group(1), 'app_logger_test.dart');
+      expect(int.parse(match.group(2)!), greaterThan(0));
+    });
+
+    test('跨文件调用定位到实际调用方，不退化为 app_logger.dart', () {
+      final delivered = <String>[];
+      AppLogger().sinkOverride = (_, message) => delivered.add(message);
+
+      _logThroughHelper();
+
+      expect(delivered.single, startsWith('[app_logger_test.dart:'));
+      expect(delivered.single, endsWith('] helper'));
+      expect(delivered.single, isNot(contains('app_logger.dart:')));
+    });
+
+    test('正文先脱敏，调用点前缀不被改写', () {
+      final delivered = <String>[];
+      AppLogger().sinkOverride = (_, message) => delivered.add(message);
+
+      AppLogger().error('打开 /home/alice/app/user.db 失败');
+
+      expect(delivered.single, startsWith('[app_logger_test.dart:'));
+      expect(delivered.single, contains('<appdata>/user.db'));
+      expect(delivered.single, isNot(contains('/home/alice')));
+    });
+
+    test('解析不到调用帧时固定降级为 [unknown]', () {
+      expect(kUnknownCallSiteTag, '[unknown]');
+      expect(callSiteTagFromStack(StackTrace.empty), kUnknownCallSiteTag);
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      AppLogger.info (package:chinese_classical_rec_sys/engine/app_logger.dart:158:5)\n'
+          '#1      _rootRun (dart:async/zone.dart:1525:13)\n'
+          '#2      <asynchronous suspension>\n',
+        )),
+        kUnknownCallSiteTag,
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString('not a stack trace')),
+        kUnknownCallSiteTag,
+      );
+    });
+
+    test('按契约解析 package/file/Windows 路径与异步挂起行', () {
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      AppLogger._log (package:chinese_classical_rec_sys/engine/app_logger.dart:83:5)\n'
+          '#1      AppLogger.info (package:chinese_classical_rec_sys/engine/app_logger.dart:157:5)\n'
+          '#2      main.<anonymous closure> (package:chinese_classical_rec_sys/state/coordinator.dart:128:9)\n',
+        )),
+        '[coordinator.dart:128]',
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      helper (file:///home/dev/app/test/engine/app_logger_test.dart:36:18)\n'
+          '#1      _rootRunUnary (dart:async/zone.dart:1525:13)\n',
+        )),
+        '[app_logger_test.dart:36]',
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      main (file:///C:/Users/dev/app/lib/main.dart:12:3)\n',
+        )),
+        '[main.dart:12]',
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      AppLogger.info (package:chinese_classical_rec_sys/engine/app_logger.dart:157:5)\n'
+          '#1      <asynchronous suspension>\n'
+          '#2      run (package:chinese_classical_rec_sys/engine/update_checker.dart:140:7)\n',
+        )),
+        '[update_checker.dart:140]',
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      main (file:///home/dev/my app/lib/main.dart:9:1)\n',
+        )),
+        '[main.dart:9]',
+      );
     });
   });
 }
