@@ -633,6 +633,21 @@ void main() {
       expect(tester.getSize(find.byType(TextField)).width, greaterThan(300));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('文库搜索框：460–600 宽度按主题断点走窄屏布局', (tester) async {
+      tester.view.physicalSize = const Size(560, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(_wrap(const ReadHubPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(500));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('MyPage', () {

@@ -372,7 +372,7 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final isNarrow = width < 600;
+    final isNarrow = width < AppTheme.breakSmall;
     final isFullLabel = width >= AppTheme.breakLarge;
 
     return PopScope(

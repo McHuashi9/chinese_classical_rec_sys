@@ -17,7 +17,7 @@ class LoggingSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final logLevel = context.select((SettingsController s) => s.logLevel);
     final fontScale = context.select((SettingsController s) => s.fontScale);
-    final isSmall = MediaQuery.sizeOf(context).width < 480;
+    final isSmall = MediaQuery.sizeOf(context).width < AppTheme.breakSmall;
     final isDesktop = isDesktopPlatform;
     return Card(
       child: Padding(

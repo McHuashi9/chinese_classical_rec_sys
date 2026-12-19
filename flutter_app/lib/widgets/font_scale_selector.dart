@@ -23,7 +23,7 @@ class FontScaleSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final fontScale = context.select((SettingsController s) => s.fontScale);
     final settingsCtrl = context.read<SettingsController>();
-    final isSmall = MediaQuery.sizeOf(context).width < 480;
+    final isSmall = MediaQuery.sizeOf(context).width < AppTheme.breakSmall;
 
     if (isSmall) {
       return Column(

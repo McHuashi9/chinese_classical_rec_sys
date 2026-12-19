@@ -307,6 +307,28 @@ void main() {
     ));
     expect(_findSpan(body.textSpan!, '〔1〕')?.style?.color, customAccent);
   });
+
+  testWidgets('底栏断点按主题 600 判定：560 宽度走紧凑两行布局', (tester) async {
+    final settings = SettingsController();
+    tester.view.physicalSize = const Size(560, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(wrap(
+      buildViewData(
+        showTranslation: false,
+        onToggle: () {},
+        onPaginate: (w, h) {},
+      ),
+      settings,
+    ));
+    await tester.pump();
+
+    expect(find.text('第 1 / 2 页'), findsOneWidget);
+    expect(tester.getSize(find.byType(LinearProgressIndicator)).width,
+        greaterThan(400));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 TextSpan? _findSpan(InlineSpan span, String text) {

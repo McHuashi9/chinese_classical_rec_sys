@@ -128,7 +128,7 @@ class _MyContent extends StatelessWidget {
   Widget _buildHeader(BuildContext context) {
     return LayoutBuilder(
       builder: (ctx, constraints) {
-        if (constraints.maxWidth < 480) {
+        if (constraints.maxWidth < AppTheme.breakSmall) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -169,7 +169,7 @@ class _ReadHubPageState extends State<ReadHubPage>
         children: [
           LayoutBuilder(
             builder: (ctx, constraints) {
-              if (constraints.maxWidth < 480) {
+              if (constraints.maxWidth < AppTheme.breakSmall) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -261,7 +261,7 @@ class _ReadHubPageState extends State<ReadHubPage>
         children: [
           LayoutBuilder(
             builder: (ctx, constraints) {
-              if (constraints.maxWidth < 480) {
+              if (constraints.maxWidth < AppTheme.breakSmall) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

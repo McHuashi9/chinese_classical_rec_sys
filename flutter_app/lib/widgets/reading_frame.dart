@@ -396,7 +396,7 @@ class _ReadingFrameState extends State<ReadingFrame> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 600;
+        final compact = constraints.maxWidth < AppTheme.breakSmall;
         if (compact) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
