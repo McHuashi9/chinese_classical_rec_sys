@@ -120,34 +120,49 @@ def test_scripts_share_normalization(tmp_path: Path) -> None:
 
 
 def test_extract_context_fallbacks(tmp_path: Path) -> None:
-    """划线词不在标记句内时的回退：句末标点后挂标、一注多词、压缩词头。"""
+    """划线词定位：句内最近、句末标点后挂标、全篇回退、压缩词头与跨度上限。"""
     art = {"original": (
-        "先生曰：“不戚戚于贫贱，不汲汲于富贵。”〔1〕其言兹若人之俦乎！\n"
-        "夫秦失其政〔2〕，陈涉首难。\n"
-        "匠氏之工也〔3〕。是所谓诘匠之不以杙为楹〔4〕。\n"
-        "甲一乙二丙〔5〕。\n"
+        # 305 模式：标记挂在句末引号后；回退句含〔9〕标记，mark_start 需扣除标记长度
+        "赞曰：黔娄之妻有言〔9〕：“不戚戚于贫贱，不汲汲于富贵。”〔10〕其言兹若人之俦乎〔11〕！\n"
+        # 2108 模式：标记在段末 ？ 之后，标记句为空
+        "其后。一动而五业附〔71〕，陛下谁惮而久不为此？〔72〕\n"
+        # 同句多处词头：取距标记最近的一次，而非首次出现
+        "前句有词甲。后句词甲又词甲〔1〕。\n"
+        # 3 字压缩词头：按字序覆盖区间，跨度恰为 len(head)+2 时采信
+        "甲山一海二经〔2〕。\n"
+        # 字序跨度过大：超过 len(head)+2（7 > 5）不采信
+        "甲山一海二三四经〔3〕。\n"
+        # 2 字压缩词头（3517 模式）
+        "夫秦失其政〔4〕，陈涉首难。\n"
+        # 一注多词、词头在别句（3249 模式）
+        "匠氏之工也〔5〕。是所谓诘匠之不以杙为楹〔6〕。\n"
     )}
     expected = [
-        # (num, head, 划线文本, 在 context 中的起点)
-        (1, "戚戚", "戚戚", 6),
-        (1, "汲汲", "汲汲", 13),
-        (2, "失政", "失其政", 2),
-        (4, "匠氏", "匠氏", 0),
+        # (num, head, 完整 context, 划线文本, 起点)
+        (10, "戚戚", "赞曰：黔娄之妻有言：“不戚戚于贫贱，不汲汲于富贵", "戚戚", 12),
+        (10, "汲汲", "赞曰：黔娄之妻有言：“不戚戚于贫贱，不汲汲于富贵", "汲汲", 19),
+        (72, "谁惮", "一动而五业附，陛下谁惮而久不为此", "谁惮", 9),
+        (1, "词甲", "后句词甲又词甲", "词甲", 5),
+        (2, "山海经", "甲山一海二经", "山一海二经", 1),
+        (4, "失政", "夫秦失其政，陈涉首难", "失其政", 2),
+        (6, "匠氏", "匠氏之工也", "匠氏", 0),
     ]
-    for num, head, want_mark, want_start in expected:
+    for num, head, want_context, want_mark, want_start in expected:
         ctx = generate_questions.extract_context(art, num, head)
-        assert ctx["context"], f"{head}: context 为空"
+        assert ctx["context"] == want_context, (
+            f"{head}: context {ctx['context']!r} != {want_context!r}")
         assert "〔" not in ctx["context"], f"{head}: context 残留注释标记"
         ms, ml = ctx["mark_start"], ctx["mark_len"]
         assert ctx["context"][ms:ms + ml] == want_mark, (
             f"{head}: 划线 {ctx['context'][ms:ms + ml]!r} != {want_mark!r}")
         assert ms == want_start, f"{head}: mark_start {ms} != {want_start}"
+        assert ml == len(want_mark), f"{head}: mark_len {ml} != {len(want_mark)}"
 
-    # 标记缺失、词头完全不在原文、字序跨度过大（甲…丙跨度 5 > 2+2）都不猜测
+    # 标记缺失、词头完全不在原文、字序跨度过大都不猜测
     no_mark = generate_questions.NO_MARK
     assert generate_questions.extract_context(art, 99, "戚戚") == no_mark
-    assert generate_questions.extract_context(art, 1, "不存在") == no_mark
-    assert generate_questions.extract_context(art, 5, "甲丙") == no_mark
+    assert generate_questions.extract_context(art, 10, "不存在") == no_mark
+    assert generate_questions.extract_context(art, 3, "山海经") == no_mark
 
 
 def test_missing_front_matter_is_skip_not_error(tmp_path: Path) -> None:
