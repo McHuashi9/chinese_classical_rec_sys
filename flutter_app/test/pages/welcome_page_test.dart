@@ -115,7 +115,10 @@ class _FakeCoordinator extends AppCoordinator {
   List<ChineseText> getInitTexts() => [];
 }
 
-_FakeCoordinator _makeCoordinator({String defaultName = '默认用户'}) {
+_FakeCoordinator _makeCoordinator({
+  String defaultName = '默认用户',
+  List<String> extraProfileNames = const [],
+}) {
   final navCtrl = NavigationController();
   final settingsCtrl = SettingsController();
   final readTracker = ReadTracker();
@@ -124,6 +127,14 @@ _FakeCoordinator _makeCoordinator({String defaultName = '默认用户'}) {
   final repo = _FakeProfileRepository();
   repo.profiles.add(UserProfile(
       id: 1, name: defaultName, createdAt: 1001, lastUsedAt: 2001));
+  for (var i = 0; i < extraProfileNames.length; i++) {
+    repo.profiles.add(UserProfile(
+        id: i + 2,
+        name: extraProfileNames[i],
+        createdAt: 1002 + i,
+        // 默认档案仍排第一（列表按最后使用时间倒序），与欢迎页改名目标一致。
+        lastUsedAt: 2000 - i));
+  }
   userCtrl.initProfiles(repo);
   userCtrl.initUserInitRepository(_FakeUserInitRepository(false));
   userCtrl.refreshProfiles();
@@ -220,6 +231,25 @@ void main() {
     expect(coord.renameCalled, isFalse);
     expect(coord.userCtrl.profiles.first.name, '默认用户');
     expect(popped, isTrue);
+  });
+
+  testWidgets('输入其他档案已用名称：提示重名并停留在欢迎页', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final coord = _makeCoordinator(extraProfileNames: ['小明']);
+    var popped = false;
+    await tester.pumpWidget(_host(coord, onPopped: () => popped = true));
+    await tester.tap(find.text('打开欢迎页'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '小明');
+    await tester.tap(find.text('开始初始化'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('该名称已被其他档案使用'), findsOneWidget);
+    expect(coord.renameCalled, isFalse);
+    expect(coord.userCtrl.profiles.first.name, '默认用户');
+    expect(find.byType(WelcomePage), findsOneWidget);
+    expect(popped, isFalse);
   });
 
   testWidgets('超长名提示并停留在欢迎页', (tester) async {

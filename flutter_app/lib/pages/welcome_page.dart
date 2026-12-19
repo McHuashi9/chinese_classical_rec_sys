@@ -43,6 +43,12 @@ class _WelcomePageState extends State<WelcomePage> {
       _showSnack('名称过长，请缩短');
       return;
     }
+    // 与设置页改名一致：排除当前档案自身后若名称已被占用则拒绝（C++ 侧同样拒绝）。
+    if (coord.userCtrl
+        .isProfileNameTaken(normalized, excludeId: defaultProfile.id)) {
+      _showSnack('该名称已被其他档案使用');
+      return;
+    }
 
     setState(() => _submitting = true);
     final ok = normalized == defaultProfile.name ||
