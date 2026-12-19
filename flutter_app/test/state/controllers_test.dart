@@ -39,10 +39,15 @@ class _ReadEffectTracker extends FakeQuizTracker {
 
 /// 仅实现列表与详情读取的文本仓库：记录详情请求次数以验证初始化篇缓存。
 class _FakeTextRepository implements TextRepository {
-  _FakeTextRepository(this.summaries, {this.details = const {}});
+  _FakeTextRepository(
+    this.summaries, {
+    this.details = const {},
+    this.detailErrors = const {},
+  });
 
   final List<ChineseText> summaries;
   final Map<int, ChineseText> details;
+  final Map<int, FfiException> detailErrors;
   final List<int> detailRequests = [];
 
   @override
@@ -51,6 +56,8 @@ class _FakeTextRepository implements TextRepository {
   @override
   ChineseText? getTextDetail(int textId) {
     detailRequests.add(textId);
+    final error = detailErrors[textId];
+    if (error != null) throw error;
     return details[textId];
   }
 
@@ -72,7 +79,6 @@ class _FakeRemoteDbSync extends RemoteDbSync {
   _FakeRemoteDbSync(super.prefs, super.dbDirPath);
 
   String? downloadResult;
-  String? commitVersionError;
   final List<String> calls = <String>[];
   final List<String> committedVersions = <String>[];
   int markSyncedCalls = 0;
@@ -90,7 +96,6 @@ class _FakeRemoteDbSync extends RemoteDbSync {
   @override
   Future<void> commitVersion(String version) async {
     calls.add('commitVersion:$version');
-    if (commitVersionError != null) throw StateError(commitVersionError!);
     committedVersions.add(version);
   }
 
@@ -516,6 +521,39 @@ void main() {
             reason: '单页兜底未重新切页，沿用旧页首状态');
       });
     });
+
+    testWidgets('paginate 返回空页：当前页归零并清空页首译文状态', (tester) async {
+      withCleanup(() {
+        const text = ChineseText(
+          id: 11,
+          title: 'empty-pages',
+          author: 'a',
+          dynasty: '唐',
+          content: '原文',
+        );
+        ctrl.loadText(text);
+        ctrl.paginate((_, __) => const ReadingPagination(
+              pages: ['页一', '页二'],
+              pageStartsInTranslation: [false, true],
+            ));
+        ctrl.nextPage();
+        expect(ctrl.currentPage, 1);
+
+        ctrl.paginate((_, __) => const ReadingPagination(pages: []));
+        expect(ctrl.pages, isEmpty);
+        expect(ctrl.totalPages, 0);
+        expect(ctrl.currentPage, 0, reason: '空页归零，不触发 clamp 越界');
+        expect(ctrl.pageStartsInTranslation, isEmpty,
+            reason: '空页不沿用旧页首译文状态');
+
+        // 即使分页器带回了页首状态，空页也一律清空。
+        ctrl.paginate((_, __) => const ReadingPagination(
+              pages: [],
+              pageStartsInTranslation: [false],
+            ));
+        expect(ctrl.pageStartsInTranslation, isEmpty);
+      });
+    });
   });
 
   group('AppCoordinator.getInitTexts 初始化篇详情', () {
@@ -642,6 +680,33 @@ void main() {
       expect(second.single.charCount, 0);
       expect(repo.detailRequests, [41],
           reason: '回退摘要同样缓存，避免每次 build 反复取详情');
+    });
+
+    test('详情抛 FfiException 时回退摘要并缓存，不向调用方抛出', () {
+      final logs = <String>[];
+      AppLogger().sinkOverride = (level, message) => logs.add('$level:$message');
+      addTearDown(() => AppLogger().sinkOverride = null);
+      repo = _FakeTextRepository(
+        const [summaryYan],
+        detailErrors: const {
+          41: FfiException(
+              operation: 'text_get_detail', code: BridgeError.errGeneric),
+        },
+      );
+      final coord = buildCoord();
+
+      final first = coord.getInitTexts();
+      expect(first.single.title, '严先生祠堂记');
+      expect(first.single.charCount, 0, reason: '回退摘要按 30s 兜底阈值');
+      expect(logs.join('\n'), contains('text_id=41'));
+      expect(logs.join('\n'), contains('BRIDGE_ERR_GENERIC'));
+      expect(logs.join('\n'), isNot(contains('正文')));
+
+      final second = coord.getInitTexts();
+      expect(second.single.charCount, 0);
+      expect(repo.detailRequests, [41],
+          reason: '回退结果同样缓存，后续调用不再请求详情');
+      expect(logs, hasLength(1), reason: '回退结果缓存后不再重复记日志');
     });
 
     test('未初始化时返回空列表，不请求详情', () {

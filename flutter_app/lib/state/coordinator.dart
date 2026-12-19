@@ -116,8 +116,9 @@ class AppCoordinator {
 
   /// 强制初始化使用的两篇短文（按标题匹配；缺失时返回空列表）。
   ///
-  /// 返回详情（含真实 `charCount` 与正文），使清单阈值与阅读页一致；详情不可用
-  /// 时回退到列表摘要。结果按 id 缓存，重复调用不重复请求详情。
+  /// 返回详情（含真实 `charCount` 与正文），使清单阈值与阅读页一致；详情不存在或
+  /// 读取抛 [FfiException] 时回退到列表摘要。结果按 id 缓存（含回退结果），重复
+  /// 调用不重复请求详情；内容库替换成功后缓存清空。
   List<ChineseText> getInitTexts() {
     if (!isInitialized) return [];
     const titles = {'严先生祠堂记', '周郑交质'};
@@ -130,7 +131,14 @@ class AppCoordinator {
   ChineseText _initTextDetail(ChineseText summary) {
     final cached = _initTextDetails[summary.id];
     if (cached != null) return cached;
-    final resolved = _textRepo.getTextDetail(summary.id) ?? summary;
+    ChineseText resolved;
+    try {
+      resolved = _textRepo.getTextDetail(summary.id) ?? summary;
+    } on FfiException catch (e) {
+      AppLogger().warn(
+          '读取初始化篇详情失败，回退列表摘要 text_id=${summary.id} code=${e.codeName}');
+      resolved = summary;
+    }
     _initTextDetails[summary.id] = resolved;
     return resolved;
   }

@@ -8,7 +8,10 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
 import 'package:chinese_classical_rec_sys/engine/algorithm_constants.dart';
+import 'package:chinese_classical_rec_sys/engine/app_logger.dart';
+import 'package:chinese_classical_rec_sys/engine/ffi_call.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
+import 'package:chinese_classical_rec_sys/engine/text_repository.dart';
 import 'package:chinese_classical_rec_sys/engine/tracker.dart';
 import 'package:chinese_classical_rec_sys/engine/user_init_repository.dart';
 import 'package:chinese_classical_rec_sys/models/question.dart';
@@ -62,6 +65,36 @@ class _FakeCoordinator extends AppCoordinator {
 
   @override
   String getTranslation(int textId) => translation;
+}
+
+/// 详情读取一律抛 FFI 错误的文本仓库：验证构建期回退摘要渲染清单而非抛出。
+class _FailingDetailTextRepository implements TextRepository {
+  _FailingDetailTextRepository(this.summaries);
+
+  final List<ChineseText> summaries;
+  final List<int> detailRequests = [];
+
+  @override
+  void loadTextCache() {}
+
+  @override
+  ChineseText? getTextDetail(int textId) {
+    detailRequests.add(textId);
+    throw const FfiException(
+        operation: 'text_get_detail', code: BridgeError.errGeneric);
+  }
+
+  @override
+  String getAnnotations(int textId) => '';
+
+  @override
+  String getTranslation(int textId) => '';
+
+  @override
+  int get textCount => summaries.length;
+
+  @override
+  List<ChineseText> get texts => summaries;
 }
 
 ChineseText _text(int id, String title) => ChineseText(
@@ -256,6 +289,54 @@ void main() {
 
     expect(find.text('暂无内容'), findsNothing);
     expect(find.text('严先生祠堂记'), findsOneWidget);
+  });
+
+  testWidgets('详情读取抛 FfiException：回退摘要渲染清单，不向构建期抛错', (tester) async {
+    AppLogger().sinkOverride = (_, __) {};
+    addTearDown(() => AppLogger().sinkOverride = null);
+    final repo = _FailingDetailTextRepository(const [
+      ChineseText(id: 41, title: '严先生祠堂记', author: '范仲淹', dynasty: '宋'),
+      ChineseText(id: 166, title: '周郑交质', author: '左丘明', dynasty: '先秦'),
+    ]);
+    final localNav = NavigationController();
+    final localSettings = SettingsController();
+    final localTracker = ReadTracker();
+    final localReading = ReadingController(localTracker);
+    final localUser = UserController();
+    final localCoord = AppCoordinator(
+      navCtrl: localNav,
+      settingsCtrl: localSettings,
+      readingCtrl: localReading,
+      userCtrl: localUser,
+      readTracker: localTracker,
+      textRepo: repo,
+    )..initialized.value = true;
+    addTearDown(localCoord.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: localNav),
+          ChangeNotifierProvider.value(value: localSettings),
+          ChangeNotifierProvider.value(value: localReading),
+          ChangeNotifierProvider<UserController>.value(value: localUser),
+          Provider<AppCoordinator>.value(value: localCoord),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+              accentColor: AppTheme.vermilion),
+          home: const InitOnboardingPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull, reason: '详情读取失败不得在构建期抛出');
+    expect(find.text('严先生祠堂记'), findsOneWidget);
+    expect(find.text('周郑交质'), findsOneWidget);
+    // 回退摘要 charCount=0 → 30s 兜底阈值；缓存后重复构建不重复请求详情。
+    expect(find.textContaining('未读 · 还需 30s'), findsNWidgets(2));
+    expect(repo.detailRequests, [41, 166]);
   });
 
   testWidgets('两篇均已读后按钮提示完成题目', (tester) async {

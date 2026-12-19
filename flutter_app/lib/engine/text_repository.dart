@@ -78,7 +78,8 @@ class TextRepository {
 
   /// 读取 C 侧写入定长缓冲区的 UTF-8 字段（[getAnnotations] / [getTranslation] 共用）。
   ///
-  /// [readField] 成功返回 `BRIDGE_OK`；`BRIDGE_ERR_TEXT` 视为该篇无此字段并降级为空串，
+  /// [readField] 返回 `BRIDGE_OK` 时按 NUL 截断解码缓冲区（字段为空串即 `''`，属成功）；
+  /// 返回 `BRIDGE_ERR_TEXT` 表示该文本或字段行不存在，静默降级为空串且不记日志；
   /// 其余错误码抛 [FfiException]。输出缓冲区由本方法分配并释放，调用方不持有原生内存。
   static String readUtf8(
     int textId,

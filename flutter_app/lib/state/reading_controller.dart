@@ -6,7 +6,8 @@ import 'package:chinese_classical_rec_sys/models/text.dart';
 
 /// 一次分页的结果。
 ///
-/// [pageStartsInTranslation] 为 null 表示未重新切页（单页兜底），调用方沿用上次状态。
+/// [pageStartsInTranslation] 为 null 表示未重新切页（单页兜底），调用方沿用上次状态；
+/// [pages] 为空时状态层把当前页归零并清空页首译文状态。
 class ReadingPagination {
   final List<String> pages;
   final List<bool>? pageStartsInTranslation;
@@ -109,7 +110,9 @@ class ReadingController extends ChangeNotifier {
 
   /// 用视图侧 [paginator] 重新分页当前页源文本（原文或译文交错文本）。
   ///
-  /// 页源文本为空时只清空页列表；分页器未给出页首译文状态时沿用上次值。
+  /// 页源文本为空时只清空页列表，不改变当前页与页首译文状态。分页器返回空页时
+  /// 当前页归零、页首译文状态清空（不沿用旧值）；返回非空页时当前页收敛到新页范围，
+  /// [ReadingPagination.pageStartsInTranslation] 为 null 则沿用旧值。
   void paginate(ReadingPaginator paginator) {
     final text = _readingText;
     if (text == null) return;
@@ -121,6 +124,12 @@ class ReadingController extends ChangeNotifier {
 
     final result = paginator(content, _annotations);
     _pages = result.pages;
+    if (_pages.isEmpty) {
+      _currentPage = 0;
+      _pageStartsInTranslation = const [];
+      notifyListeners();
+      return;
+    }
     final starts = result.pageStartsInTranslation;
     if (starts != null) _pageStartsInTranslation = starts;
     _currentPage = _currentPage.clamp(0, _pages.length - 1);
