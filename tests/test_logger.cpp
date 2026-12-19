@@ -48,7 +48,7 @@ std::string readFile(const std::filesystem::path& path)
 }
 
 // 返回包含 needle 的第一行；空串表示没有命中。spdlog 的 %l 输出小写级别标签
-//（[debug] / [info] / [warn] / [error]），按标签断言时以小写为准。
+//（[debug] / [info] / [warning] / [error]），按标签断言时以实际文案为准。
 std::string lineContaining(const std::string& content, const std::string& needle)
 {
     std::istringstream in(content);
@@ -222,6 +222,103 @@ TEST_CASE("log_set_level 非法值不切换级别且回执如实记录", "[logge
     CHECK(afterNull.find("bridge: 日志级别为 NULL，保持当前级别") != std::string::npos);
     CHECK(lineContaining(afterNull, "debug-probe-after-null").find("[debug]") !=
           std::string::npos);
+    Logger::getInstance().resetForTest();
+}
+
+TEST_CASE("log_write 级别映射与越界回退 INFO", "[logger][bridge]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir dir("bridge_level_map");
+    REQUIRE(Logger::getInstance().init(dir.path.string()));
+
+    // 默认 INFO：0 级被过滤，1..3 级按对应标签落盘。
+    log_write(0, "map-default-debug-filtered");
+    log_write(1, "map-info");
+    log_write(2, "map-warn");
+    log_write(3, "map-error");
+    auto content = readFile(dir.filePath());
+    CHECK(content.find("map-default-debug-filtered") == std::string::npos);
+    CHECK(lineContaining(content, "map-info").find("[info]") != std::string::npos);
+    CHECK(lineContaining(content, "map-warn").find("[warning]") != std::string::npos);
+    CHECK(lineContaining(content, "map-error").find("[error]") != std::string::npos);
+
+    // 切到 DEBUG 后 0 级映射为 [debug]；越界级别回退 INFO。DEBUG 行由随后的
+    // INFO 级记录触发 flush 落盘（flush_on(info)）。
+    log_set_level("debug");
+    log_write(0, "map-debug");
+    log_write(4, "map-too-high");
+    log_write(-1, "map-negative");
+    content = readFile(dir.filePath());
+    CHECK(lineContaining(content, "map-debug").find("[debug]") != std::string::npos);
+    CHECK(lineContaining(content, "map-too-high").find("[info]") != std::string::npos);
+    CHECK(lineContaining(content, "map-negative").find("[info]") != std::string::npos);
+    Logger::getInstance().resetForTest();
+}
+
+TEST_CASE("log_set_level 下发级别按档位过滤", "[logger][bridge]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir dir("bridge_set_level");
+    REQUIRE(Logger::getInstance().init(dir.path.string()));
+
+    // 切到 ERROR：INFO/WARN 被过滤，ERROR 与切换回执可见。
+    log_set_level("error");
+    log_write(1, "filtered-info-at-error");
+    log_write(2, "filtered-warn-at-error");
+    log_write(3, "visible-error-at-error");
+    auto content = readFile(dir.filePath());
+    CHECK(lineContaining(content, "bridge: 日志级别切换为 error").find("[error]") !=
+          std::string::npos);
+    CHECK(content.find("filtered-info-at-error") == std::string::npos);
+    CHECK(content.find("filtered-warn-at-error") == std::string::npos);
+    CHECK(lineContaining(content, "visible-error-at-error").find("[error]") !=
+          std::string::npos);
+
+    // 切到 WARN：INFO 被过滤，WARN/ERROR 可见。
+    log_set_level("warn");
+    log_write(1, "filtered-info-at-warn");
+    log_write(2, "visible-warn-at-warn");
+    log_write(3, "visible-error-at-warn");
+    content = readFile(dir.filePath());
+    CHECK(lineContaining(content, "bridge: 日志级别切换为 warn").find("[error]") !=
+          std::string::npos);
+    CHECK(content.find("filtered-info-at-warn") == std::string::npos);
+    CHECK(lineContaining(content, "visible-warn-at-warn").find("[warning]") !=
+          std::string::npos);
+    CHECK(lineContaining(content, "visible-error-at-warn").find("[error]") !=
+          std::string::npos);
+    Logger::getInstance().resetForTest();
+}
+
+TEST_CASE("Logger init 前后级别保持不被默认 INFO 覆盖", "[logger]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir first("level_kept_first");
+    TempLoggerDir second("level_kept_second");
+
+    // init 之前下发的 DEBUG 必须保留，启动段才不会被默认 INFO 过滤。
+    Logger::getInstance().setLevel("debug");
+    REQUIRE(Logger::getInstance().init(first.path.string()));
+    log_write(0, "debug-before-init-kept");
+    log_write(1, "flush-after-debug-before-init");
+    CHECK(lineContaining(readFile(first.filePath()), "debug-before-init-kept")
+              .find("[debug]") != std::string::npos);
+
+    // init 之后收紧到 ERROR；同目录幂等 init 与异目录重建都不得重置回 INFO。
+    Logger::getInstance().setLevel("error");
+    REQUIRE(Logger::getInstance().init(first.path.string()));
+    log_write(1, "filtered-info-after-same-dir-reinit");
+    log_write(3, "visible-error-after-same-dir-reinit");
+    auto firstContent = readFile(first.filePath());
+    CHECK(firstContent.find("filtered-info-after-same-dir-reinit") == std::string::npos);
+    CHECK(firstContent.find("visible-error-after-same-dir-reinit") != std::string::npos);
+
+    REQUIRE(Logger::getInstance().init(second.path.string()));
+    log_write(1, "filtered-info-in-second-dir");
+    log_write(3, "visible-error-in-second-dir");
+    const auto secondContent = readFile(second.filePath());
+    CHECK(secondContent.find("filtered-info-in-second-dir") == std::string::npos);
+    CHECK(secondContent.find("visible-error-in-second-dir") != std::string::npos);
     Logger::getInstance().resetForTest();
 }
 
