@@ -94,7 +94,7 @@ String buildDiagnosticText({
       '$logTail';
 }
 
-/// 轮转文件探测上限（spdlog 保留 3 个历史文件，留出余量）。
+/// 轮转文件探测上限：与 spdlog 保留的历史文件数一致（`app.1.log` … `app.5.log`）。
 const int kMaxRotatedLogFiles = 5;
 
 /// [readLogTail] 在没有可用本地日志文件时返回的占位文本（A6）。
