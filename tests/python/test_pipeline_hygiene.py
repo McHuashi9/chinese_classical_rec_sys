@@ -7,8 +7,10 @@
    f6/f9 反转、空输入原样返回；
 2. init_data.py 与 generate_questions.py 导入同一份 FEATURE_KEYS /
    percentile_normalize（对象同一）；
-3. 坏文件导致 init_database 返回 False，目标库逐字节不变、无 <db>.tmp；
-4. 重复 q_key 时 generate_questions 以非零码退出，且不写任何题库产物。
+3. extract_context 回退：标记在句末标点后、一注多词词头在别句、词头是
+   原文压缩写法；标记/词头缺失与字序跨度过大不猜测；
+4. 坏文件导致 init_database 返回 False，目标库逐字节不变、无 <db>.tmp；
+5. 重复 q_key 时 generate_questions 以非零码退出，且不写任何题库产物。
 
 用法（必须用仓库 venv；系统 python3 无 numpy）：
     venv/bin/python3 tests/python/test_pipeline_hygiene.py
@@ -115,6 +117,37 @@ def test_scripts_share_normalization(tmp_path: Path) -> None:
         assert module.FEATURE_KEYS is feature_normalization.FEATURE_KEYS, module.__name__
         assert module.percentile_normalize is feature_normalization.percentile_normalize, (
             module.__name__)
+
+
+def test_extract_context_fallbacks(tmp_path: Path) -> None:
+    """划线词不在标记句内时的回退：句末标点后挂标、一注多词、压缩词头。"""
+    art = {"original": (
+        "先生曰：“不戚戚于贫贱，不汲汲于富贵。”〔1〕其言兹若人之俦乎！\n"
+        "夫秦失其政〔2〕，陈涉首难。\n"
+        "匠氏之工也〔3〕。是所谓诘匠之不以杙为楹〔4〕。\n"
+        "甲一乙二丙〔5〕。\n"
+    )}
+    expected = [
+        # (num, head, 划线文本, 在 context 中的起点)
+        (1, "戚戚", "戚戚", 6),
+        (1, "汲汲", "汲汲", 13),
+        (2, "失政", "失其政", 2),
+        (4, "匠氏", "匠氏", 0),
+    ]
+    for num, head, want_mark, want_start in expected:
+        ctx = generate_questions.extract_context(art, num, head)
+        assert ctx["context"], f"{head}: context 为空"
+        assert "〔" not in ctx["context"], f"{head}: context 残留注释标记"
+        ms, ml = ctx["mark_start"], ctx["mark_len"]
+        assert ctx["context"][ms:ms + ml] == want_mark, (
+            f"{head}: 划线 {ctx['context'][ms:ms + ml]!r} != {want_mark!r}")
+        assert ms == want_start, f"{head}: mark_start {ms} != {want_start}"
+
+    # 标记缺失、词头完全不在原文、字序跨度过大（甲…丙跨度 5 > 2+2）都不猜测
+    no_mark = generate_questions.NO_MARK
+    assert generate_questions.extract_context(art, 99, "戚戚") == no_mark
+    assert generate_questions.extract_context(art, 1, "不存在") == no_mark
+    assert generate_questions.extract_context(art, 5, "甲丙") == no_mark
 
 
 def test_missing_front_matter_is_skip_not_error(tmp_path: Path) -> None:
@@ -227,6 +260,7 @@ def main() -> int:
     tests = [
         test_shared_normalization_fixture,
         test_scripts_share_normalization,
+        test_extract_context_fallbacks,
         test_missing_front_matter_is_skip_not_error,
         test_bad_article_fails_before_touching_target,
         test_duplicate_q_key_rejected_before_artifacts,

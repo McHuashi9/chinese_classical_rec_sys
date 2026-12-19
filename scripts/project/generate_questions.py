@@ -214,6 +214,56 @@ def is_literal_word(item: dict) -> bool:
 # 划线词的记号写法：heading 后紧贴词在原文中位置 → 每题存 context（原句）+
 # mark_start/mark_len（划线区间，无则 -1/0，Dart 端直接下标渲染，不重复搜索）
 NO_MARK = {"context": "", "mark_start": -1, "mark_len": 0}
+_SENT_BOUNDS = "\n。！？"
+_QUOTES = "\u201c\u201d\u2018\u2019\""
+
+
+def _sentence_bounds(text: str, pos: int) -> tuple[int, int]:
+    """返回包含 pos 的句子在 text 中的 [start, end)；句界为换行与。！？"""
+    s = max(text.rfind(c, 0, pos) for c in _SENT_BOUNDS)
+    e = min((i for i in (text.find(c, pos) for c in _SENT_BOUNDS) if i >= 0), default=len(text))
+    return s + 1, e
+
+
+def _clean_marked(sent: str, best: int, mark_len: int) -> dict:
+    """清洗原句（去注释标记、首尾空白与引号）并把划线起点换算到清洗后的下标"""
+    mks = list(re.finditer(r"〔\d+〕", sent))
+    shift = sum(m.end() - m.start() for m in mks if m.start() < best)
+    clean = re.sub(r"〔\d+〕", "", sent)
+    mark_start = best - shift
+    new_lead = len(clean) - len(clean.lstrip())
+    clean = clean[new_lead:].rstrip()
+    mark_start -= new_lead
+    new_lead = len(clean) - len(clean.lstrip(_QUOTES))
+    new_tail = len(clean) - len(clean.rstrip(_QUOTES))
+    clean = clean[new_lead:len(clean) - new_tail]
+    mark_start -= new_lead
+    if not 0 <= mark_start <= len(clean) - mark_len:
+        return dict(NO_MARK)
+    return {"context": clean, "mark_start": mark_start, "mark_len": mark_len}
+
+
+def _head_span(sent: str, head: str) -> tuple[int, int] | None:
+    """词头不是原文连续子串时（注释者压缩/节引，如“失政”对应“失其政”），
+    在句内按字序匹配覆盖全部词头字的最短区间；跨度超过 len(head)+2 不采信。"""
+    if len(head) < 2:
+        return None
+    best = None  # (span_len, start)
+    for m in re.finditer(re.escape(head[0]), sent):
+        start = m.start()
+        cursor = start + 1
+        end = start
+        for ch in head[1:]:
+            nxt = sent.find(ch, cursor)
+            if nxt < 0:
+                break
+            cursor = nxt + 1
+            end = nxt
+        else:
+            span_len = end - start + 1
+            if span_len <= len(head) + 2 and (best is None or (span_len, start) < best):
+                best = (span_len, start)
+    return (best[1], best[0]) if best else None
 
 
 def extract_context(art: dict, num: int, head: str) -> dict:
@@ -221,40 +271,40 @@ def extract_context(art: dict, num: int, head: str) -> dict:
 
     标记在原文中位置不定：textbook 常紧贴词后，anthology 常挂在句尾
     （如"顾安所得酒乎〔10〕"中“顾”在句首）→ 取句内距标记最近的
-    一次出现；纯函数不碰 random，seed 固定下题库可复现。
+    一次出现。标记句内没有词头时依次回退：全篇距标记最近的词头所在句
+    （标记挂在句末引号/问号之后、一注多词而词头在别句）；仍无连续词头时
+    按字序匹配覆盖词头各字的最短区间。纯函数不碰 random，seed 固定下
+    题库可复现。
     """
     orig = art["original"]
     marker = f"〔{num}〕"
     if marker not in orig:
         return dict(NO_MARK)
     mpos = orig.find(marker)
-    # 换行也是句界（防跨段拼接）；前后扫最近的断点
-    s = max(orig.rfind(c, 0, mpos) for c in "\n。！？")
-    e = min((i for i in (orig.find(c, mpos) for c in "\n。！？") if i >= 0), default=len(orig))
-    sent = orig[s + 1:e]
-    mpos = sent.find(marker)  # 标记在句内偏移（与 starts 同坐标系）
+    s, e = _sentence_bounds(orig, mpos)
+    sent = orig[s:e]
+    local_mpos = sent.find(marker)  # 标记在句内偏移（与 starts 同坐标系）
     starts = [m.start() for m in re.finditer(re.escape(head), sent)]
-    if not starts:
-        return dict(NO_MARK)
-    # 距标记最近（优先出现在标记之前）
-    best = min(starts, key=lambda p: (abs(p - mpos), p > mpos))
-    mks = list(re.finditer(r"〔\d+〕", sent))
-    # 剔除标记造成的偏移：统计 best 之前所有标记字符数
-    shift = sum(m.end() - m.start() for m in mks if m.start() < best)
-    clean = re.sub(r"〔\d+〕", "", sent)
-    mark_start = best - shift
-    # 清洗首尾空白与不成对引号（引号整句包裹时剥壳，前导字符同步调整偏移）
-    new_lead = len(clean) - len(clean.lstrip())
-    clean = clean[new_lead:].rstrip()
-    mark_start -= new_lead
-    quotes = "\u201c\u201d\u2018\u2019\""
-    new_lead = len(clean) - len(clean.lstrip(quotes))
-    new_tail = len(clean) - len(clean.rstrip(quotes))
-    clean = clean[new_lead:len(clean) - new_tail]
-    mark_start -= new_lead
-    if not 0 <= mark_start <= len(clean) - len(head):
-        return dict(NO_MARK)
-    return {"context": clean, "mark_start": mark_start, "mark_len": len(head)}
+    if starts:
+        # 距标记最近（优先出现在标记之前）
+        best = min(starts, key=lambda p: (abs(p - local_mpos), p > local_mpos))
+        return _clean_marked(sent, best, len(head))
+
+    # 标记句内无词头：取全篇距标记最近的词头所在句，划线该词
+    all_starts = [m.start() for m in re.finditer(re.escape(head), orig)]
+    if all_starts:
+        pos = min(all_starts, key=lambda p: (abs(p - mpos), p > mpos))
+        s, e = _sentence_bounds(orig, pos)
+        sent = orig[s:e]
+        local = pos - s
+        occ = [m.start() for m in re.finditer(re.escape(head), sent)]
+        best = min(occ, key=lambda p: (abs(p - local), p > local))
+        return _clean_marked(sent, best, len(head))
+
+    span = _head_span(sent, head)
+    if span is not None:
+        return _clean_marked(sent, span[0], span[1])
+    return dict(NO_MARK)
 
 
 def _strip_tail_punct(s: str) -> str:
