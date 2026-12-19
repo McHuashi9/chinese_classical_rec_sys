@@ -5,13 +5,16 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
+import 'package:chinese_classical_rec_sys/engine/one_shot_guide.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
 import 'package:chinese_classical_rec_sys/engine/ffi_call.dart';
 import 'package:chinese_classical_rec_sys/engine/tracker.dart';
 import 'package:chinese_classical_rec_sys/models/question.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
+import 'package:chinese_classical_rec_sys/pages/quiz_page.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
 import 'package:chinese_classical_rec_sys/state/navigation_controller.dart';
 import 'package:chinese_classical_rec_sys/state/reading_controller.dart';
@@ -123,6 +126,102 @@ Widget wrapQuizPage(
       home: child,
     ),
   );
+}
+
+/// 把答题页挂在宿主页里推入导航栈：退出轻确认用例需要验证 pop 后回到宿主。
+Widget pushQuizHost(Widget Function() buildQuiz) {
+  return Builder(
+    builder: (context) => Scaffold(
+      body: Center(
+        child: FilledButton(
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => buildQuiz()),
+          ),
+          child: const Text('打开答题'),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 答题页 widget 测试的公共挂载：视口 + 伪题目 + provider 包装 + 首帧 settle。
+///
+/// [questions] 省略时按 [n] 新建；需在挂载前改写题目字段（原句/题型）的用例
+/// 自行构造后传入。返回实际挂载的题目列表，供内存所有权断言复用。
+/// [inHost] 时经 [pushQuizHost] 推入导航栈并点开，用于验证 pop 回宿主。
+/// 只读原文对照等需要自定义 coordinator 的用例由用例文件装配后经 [coord] /
+/// [settingsCtrl] / [userCtrl] 传入；本函数不构造业务 fake。
+Future<List<Question>> pumpQuiz(
+  WidgetTester tester, {
+  int n = 1,
+  List<Question>? questions,
+  String articleTitle = '岳阳楼记',
+  double height = 1000,
+  bool isReview = false,
+  bool isInitPart = false,
+  Map<int, int?>? initAnswers,
+  bool showQuizGuide = false,
+  bool inHost = false,
+  AppCoordinator? coord,
+  SettingsController? settingsCtrl,
+  UserController? userCtrl,
+  ReadingController? readingController,
+}) async {
+  final quizQuestions = questions ?? fakeQuestions(n);
+  setQuizViewport(tester, height: height);
+  final page = QuizPage(
+    articleTitle: articleTitle,
+    questions: quizQuestions,
+    isReview: isReview,
+    isInitPart: isInitPart,
+    initAnswers: initAnswers,
+    showQuizGuide: showQuizGuide,
+    readingController: readingController,
+  );
+  await tester.pumpWidget(wrapQuizPage(
+    inHost ? pushQuizHost(() => page) : page,
+    coord: coord,
+    settingsCtrl: settingsCtrl,
+    userCtrl: userCtrl,
+  ));
+  await tester.pumpAndSettle();
+  if (inHost) {
+    await tester.tap(find.text('打开答题'));
+    await tester.pumpAndSettle();
+  }
+  return quizQuestions;
+}
+
+/// 初始化按篇答题页的公共挂载：在 [pumpQuiz] 上叠加 seen 标记与引导开关。
+///
+/// [seen] 写入 [kInitQuizGuideSeenKey] 模拟“引导已读”；[showGuide] 透传
+/// `QuizPage.showQuizGuide`（阅读教程第 4 步进入 → 强制展示第 5 步）。
+/// [answers] 为按篇模式的共享答案表；[inHost] 见 [pumpQuiz]。
+/// 返回持有 owner 的 [UserController]（用完自动 dispose），供 `isInitialized` 断言。
+Future<UserController> pumpInitQuiz(
+  WidgetTester tester, {
+  int n = 1,
+  bool seen = false,
+  bool showGuide = false,
+  bool inHost = false,
+  Map<int, int?>? answers,
+}) async {
+  final userCtrl = UserController()..setUser(User.allocate(calloc));
+  addTearDown(userCtrl.dispose);
+  SharedPreferences.setMockInitialValues(
+      seen ? const {kInitQuizGuideSeenKey: true} : const {});
+  await pumpQuiz(
+    tester,
+    n: n,
+    articleTitle: '严先生祠堂记',
+    height: 1200,
+    isInitPart: true,
+    initAnswers: answers,
+    showQuizGuide: showGuide,
+    inHost: inHost,
+    userCtrl: userCtrl,
+  );
+  return userCtrl;
 }
 
 /// 模拟成功判分的 tracker：走真实 [UserController.submitQuiz]，只替换 C++ 判题。
