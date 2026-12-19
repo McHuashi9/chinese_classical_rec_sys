@@ -8,6 +8,7 @@ import 'package:chinese_classical_rec_sys/engine/tracker.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
 import 'package:chinese_classical_rec_sys/pages/quiz_result_page.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
+import 'package:chinese_classical_rec_sys/theme/theme.dart';
 
 import '../helpers/quiz_test_support.dart';
 
@@ -85,6 +86,66 @@ void main() {
     // 用户选 A、正确答案是选项3释义 → 应有一个绿色对勾标记正确选项
     expect(find.text('你的选择'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('解析卡走 CardTheme：底色/圆角/描边来自主题，描边色区分对错', (tester) async {
+    setQuizViewport(tester, height: 1200);
+    final questions = fakeQuestions(2);
+    final answers = [
+      QuizAnswer(
+        questionId: 100,
+        selected: 0,
+        correct: true,
+        abilityBefore: List.filled(10, 0.5),
+      ),
+      QuizAnswer(
+        questionId: 101,
+        selected: 0,
+        correct: false,
+        abilityBefore: List.filled(10, 0.5),
+      ),
+    ];
+
+    final userCtrl = UserController();
+    userCtrl.initTracker(FakeQuizTracker());
+    userCtrl.setUser(User.allocate(calloc));
+    addTearDown(userCtrl.dispose);
+
+    await tester.pumpWidget(wrapQuizPage(
+      QuizResultPage(
+        articleTitle: '岳阳楼记',
+        answers: answers,
+        questions: questions,
+      ),
+      userCtrl: userCtrl,
+    ));
+    await tester.pumpAndSettle();
+
+    final cards = find.byType(Card);
+    expect(cards, findsNWidgets(2));
+    final context = tester.element(find.byType(QuizResultPage));
+    final cardTheme = Theme.of(context).cardTheme;
+    final baseShape = cardTheme.shape! as RoundedRectangleBorder;
+    final colors = context.appColors;
+    final expectedSideColors = [colors.success, colors.error];
+
+    for (var i = 0; i < 2; i++) {
+      final card = tester.widget<Card>(cards.at(i));
+      expect(card.margin, EdgeInsets.zero);
+      final material = tester.widget<Material>(
+        find.descendant(of: cards.at(i), matching: find.byType(Material)).first,
+      );
+      final shape = material.shape! as RoundedRectangleBorder;
+      expect(material.color, cardTheme.color);
+      expect(material.elevation, 0);
+      // 圆角与描边宽度沿用 CardTheme，仅描边颜色按答对/答错切换。
+      expect(shape.borderRadius, baseShape.borderRadius);
+      expect(shape.borderRadius, BorderRadius.circular(4));
+      expect(shape.side.width, baseShape.side.width);
+      expect(shape.side.color, expectedSideColors[i]);
+    }
 
     await tester.pumpWidget(const SizedBox());
   });

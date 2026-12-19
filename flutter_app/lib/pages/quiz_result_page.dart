@@ -197,87 +197,100 @@ class _QuizResultPageState extends State<QuizResultPage> {
     final q = widget.questions[i];
     final a = widget.answers[i];
     final correctIndex = _correctOptionIndex(q);
+    // 解析卡底色/圆角/描边宽度走 CardTheme；描边颜色区分答对/答错。
+    final statusColor =
+        a.correct ? context.appColors.success : context.appColors.error;
 
     return Padding(
       padding: EdgeInsets.only(bottom: context.gapMedium),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: context.appColors.cardBg,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color:
-                a.correct ? context.appColors.success : context.appColors.error,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  a.correct ? Icons.check_circle : Icons.cancel,
-                  size: 18,
-                  color: a.correct
-                      ? context.appColors.success
-                      : context.appColors.error,
-                ),
-                SizedBox(width: context.gapSmall),
-                Expanded(
-                  child: Text(
-                    '第 ${i + 1} 题',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+      child: Card(
+        margin: EdgeInsets.zero,
+        shape: _cardShapeWithBorder(context, statusColor),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    a.correct ? Icons.check_circle : Icons.cancel,
+                    size: 18,
+                    color: a.correct
+                        ? context.appColors.success
+                        : context.appColors.error,
                   ),
+                  SizedBox(width: context.gapSmall),
+                  Expanded(
+                    child: Text(
+                      '第 ${i + 1} 题',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: context.gapSmall),
+              Text(
+                q.stem,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      height: 1.4,
+                    ),
+              ),
+              if (q.context.isNotEmpty) ...[
+                SizedBox(height: context.gapTiny),
+                MarkedSentence(
+                  text: q.context,
+                  markStart: q.markStart,
+                  markLen: q.markLen,
+                  style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                        height: 1.4,
+                        color: context.appColors.inkSecondary,
+                      ),
                 ),
               ],
-            ),
-            SizedBox(height: context.gapSmall),
-            Text(
-              q.stem,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    height: 1.4,
+              SizedBox(height: context.gapSmall),
+              for (var idx = 0; idx < 4; idx++) ...[
+                if (q.option(idx).isNotEmpty) ...[
+                  _OptionTile(
+                    label: String.fromCharCode(0x41 + idx),
+                    text: q.option(idx),
+                    isSelected: idx == a.selected,
+                    isCorrect: idx == correctIndex,
+                    isDark: isDark,
                   ),
-            ),
-            if (q.context.isNotEmpty) ...[
-              SizedBox(height: context.gapTiny),
-              MarkedSentence(
-                text: q.context,
-                markStart: q.markStart,
-                markLen: q.markLen,
-                style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                      height: 1.4,
+                  if (idx < 3) SizedBox(height: context.gapTiny),
+                ],
+              ],
+              SizedBox(height: context.gapSmall),
+              Text(
+                '解析：${q.explanation}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.appColors.inkSecondary,
+                      height: 1.5,
                     ),
               ),
             ],
-            SizedBox(height: context.gapSmall),
-            for (var idx = 0; idx < 4; idx++) ...[
-              if (q.option(idx).isNotEmpty) ...[
-                _OptionTile(
-                  label: String.fromCharCode(0x41 + idx),
-                  text: q.option(idx),
-                  isSelected: idx == a.selected,
-                  isCorrect: idx == correctIndex,
-                  isDark: isDark,
-                ),
-                if (idx < 3) SizedBox(height: context.gapTiny),
-              ],
-            ],
-            SizedBox(height: context.gapSmall),
-            Text(
-              '解析：${q.explanation}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: context.appColors.inkSecondary,
-                    height: 1.5,
-                  ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// 解析卡形状：以 [CardThemeData.shape] 为基底，仅替换描边颜色；
+/// 主题未提供圆角矩形形状时回退到 4px 圆角。
+RoundedRectangleBorder _cardShapeWithBorder(
+    BuildContext context, Color borderColor) {
+  final base = Theme.of(context).cardTheme.shape;
+  if (base is RoundedRectangleBorder) {
+    return base.copyWith(side: base.side.copyWith(color: borderColor));
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(4),
+    side: BorderSide(color: borderColor),
+  );
 }
 
 class _OptionTile extends StatelessWidget {

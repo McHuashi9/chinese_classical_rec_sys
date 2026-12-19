@@ -118,22 +118,20 @@ class _ReviewListPageState extends State<ReviewListPage> {
       if (r.correctStreak > maxStreak) maxStreak = r.correctStreak;
       totalWrong += r.wrongCount;
     }
+    // 分组卡形状/底色/描边走 CardTheme；点击水波纹沿用该圆角。
+    final shape = Theme.of(context).cardTheme.shape;
+    final inkRadius = shape is RoundedRectangleBorder
+        ? shape.borderRadius.resolve(Directionality.of(context))
+        : BorderRadius.circular(4);
     return Padding(
       padding: EdgeInsets.only(bottom: context.gapMedium),
-      child: Material(
-        color: context.appColors.cardBg,
-        borderRadius: BorderRadius.circular(4),
+      child: Card(
+        margin: EdgeInsets.zero,
         child: InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: inkRadius,
           onTap: () => _startGroup(items.first.textId, displayTitle, items),
-          child: Container(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: context.appColors.border,
-              ),
-            ),
             child: Row(
               children: [
                 Expanded(

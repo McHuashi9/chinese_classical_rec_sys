@@ -16,6 +16,7 @@ import 'package:chinese_classical_rec_sys/state/reading_controller.dart';
 import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
+import 'package:chinese_classical_rec_sys/theme/theme.dart';
 
 class _FakeCoordinator extends AppCoordinator {
   _FakeCoordinator({
@@ -144,7 +145,11 @@ void main() {
         ChangeNotifierProvider<UserController>.value(value: userCtrl),
         Provider<AppCoordinator>.value(value: coord),
       ],
-      child: const MaterialApp(home: ReviewListPage()),
+      child: MaterialApp(
+        theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+            accentColor: AppTheme.vermilion),
+        home: const ReviewListPage(),
+      ),
     ));
     await tester.pumpAndSettle();
 
@@ -154,6 +159,20 @@ void main() {
     // F14 信息增强：下次复习时间、连续答对/累计答错
     expect(find.textContaining('下次复习'), findsOneWidget);
     expect(find.textContaining('连续答对 1 次 · 累计答错 3 次'), findsOneWidget);
+
+    // 分组卡走 CardTheme：底色/圆角/描边与主题一致，且不引入默认外边距。
+    final cardFinder =
+        find.ancestor(of: find.text('岳阳楼记'), matching: find.byType(Card));
+    expect(cardFinder, findsOneWidget);
+    expect(tester.widget<Card>(cardFinder).margin, EdgeInsets.zero);
+    final cardMaterial = tester.widget<Material>(
+      find.descendant(of: cardFinder, matching: find.byType(Material)).first,
+    );
+    final cardTheme =
+        Theme.of(tester.element(find.byType(ReviewListPage))).cardTheme;
+    expect(cardMaterial.color, cardTheme.color);
+    expect(cardMaterial.elevation, 0);
+    expect(cardMaterial.shape, cardTheme.shape);
 
     // 点组 → getQuestionsByIds 取题 → 复习答题页
     await tester.tap(find.text('岳阳楼记'));

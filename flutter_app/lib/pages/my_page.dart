@@ -223,22 +223,20 @@ class _MyContent extends StatelessWidget {
   }
 
   Widget _buildReviewCard(BuildContext context, int count, int total) {
+    // 入口卡形状取自 CardTheme：仅描边改用强调色以标识可进入的复习入口。
+    final shape = _cardShapeWithBorder(context, context.accent);
     return Padding(
       padding: EdgeInsets.only(bottom: context.gapXxl),
-      child: Material(
-        color: context.appColors.cardBg,
-        borderRadius: BorderRadius.circular(4),
+      child: Card(
+        margin: EdgeInsets.zero,
+        shape: shape,
         child: InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: shape.borderRadius.resolve(Directionality.of(context)),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const ReviewListPage()),
           ),
-          child: Container(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: context.accent),
-            ),
             child: Row(
               children: [
                 Icon(Icons.assignment_late, size: 20, color: context.accent),
@@ -273,4 +271,18 @@ class _MyContent extends StatelessWidget {
       },
     );
   }
+}
+
+/// 以 [CardThemeData.shape] 为基底的圆角矩形，仅替换描边颜色；
+/// 主题未提供圆角矩形形状时回退到 4px 圆角。
+RoundedRectangleBorder _cardShapeWithBorder(
+    BuildContext context, Color borderColor) {
+  final base = Theme.of(context).cardTheme.shape;
+  if (base is RoundedRectangleBorder) {
+    return base.copyWith(side: base.side.copyWith(color: borderColor));
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(4),
+    side: BorderSide(color: borderColor),
+  );
 }
