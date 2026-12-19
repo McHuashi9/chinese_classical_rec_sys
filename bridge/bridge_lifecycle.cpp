@@ -6,6 +6,7 @@
 #include "bridge_internal.h"
 
 #include "log_redact.h"
+#include "schema_alias.h"
 #include "user_tables.h"
 
 #include <filesystem>
@@ -14,13 +15,21 @@
 
 namespace {
 
+// 解析白名单 schema 别名；非法别名只记录（不打印输入内容）。
+bool resolveSchemaPrefix(const std::string& schema, std::string& prefix)
+{
+    if (bridge_schema::schemaPrefix(schema, prefix)) return true;
+    LOG_ERROR("bridge: 非法 schema 别名（不在白名单）");
+    return false;
+}
+
 // 读取指定 schema 的 user_version（schema 为空 = 主库，否则如 "content"）
 int pragmaUserVersion(sqlite3* db, const std::string& schema = "")
 {
     if (!db) return -1;
-    const std::string sql = schema.empty()
-        ? "PRAGMA user_version;"
-        : "PRAGMA \"" + schema + "\".user_version;";
+    std::string prefix;
+    if (!resolveSchemaPrefix(schema, prefix)) return -1;
+    const std::string sql = "PRAGMA " + prefix + "user_version;";
     sqlite3_stmt* stmt = nullptr;
     int version = -1;
     if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
@@ -42,6 +51,8 @@ int pragmaUserVersion(sqlite3* db, const std::string& schema = "")
 int validateContentConnection(sqlite3* db, const std::string& schema = "")
 {
     if (!db) return BRIDGE_ERR_DB_CONTENT;
+    std::string prefix;
+    if (!resolveSchemaPrefix(schema, prefix)) return BRIDGE_ERR_DB_CONTENT;
     const int contentVersion = pragmaUserVersion(db, schema);
     if (contentVersion == -1) {
         LOG_ERROR("bridge: 内容库无法读取 db_version（损坏或非 SQLite）");
@@ -52,7 +63,6 @@ int validateContentConnection(sqlite3* db, const std::string& schema = "")
         return BRIDGE_ERR_DB_VERSION;
     }
 
-    const std::string prefix = schema.empty() ? "" : schema + ".";
     const std::string tableSql = "SELECT name FROM " + prefix + "sqlite_master WHERE type='table';";
     sqlite3_stmt* stmt = nullptr;
     std::set<std::string> tables;

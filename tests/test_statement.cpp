@@ -8,6 +8,8 @@
 #include "database/ReadingHistoryRepository.h"
 #include "database/Statement.h"
 #include "database/UserRepository.h"
+#include "database/schema_introspect.h"
+#include "schema_alias.h"
 
 #include <sqlite3.h>
 
@@ -421,4 +423,116 @@ TEST_CASE("迁移：旧库缺列补齐/旧主键重建，数据保留且重复�
     REQUIRE(db.queryRows("SELECT COUNT(*) FROM review_items WHERE question_id = 7;", rows));
     REQUIRE(rows.size() == 1);
     REQUIRE(rows[0].integer(0) == 1);
+}
+
+TEST_CASE("DatabaseManager：executeSQL 失败路径、PRAGMA 版本与别名白名单", "[statement][database]") {
+    DatabaseManager db;
+    // 未打开：失败、lastError 已置、PRAGMA 读取返回 0
+    REQUIRE_FALSE(db.executeSQL("CREATE TABLE t (id INTEGER);"));
+    REQUIRE_FALSE(db.getLastError().empty());
+    REQUIRE_FALSE(db.setUserVersion(1));
+    REQUIRE(db.getUserVersion() == 0);
+
+    REQUIRE(db.open(":memory:"));
+    REQUIRE(db.executeSQL("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL);"));
+    REQUIRE(db.executeSQL("INSERT INTO t (id, v) VALUES (1, 'a'), (2, 'b');"));
+
+    // 返回结果集的语句仍返回 true（兼容旧 sqlite3_exec 行为，行被忽略）
+    REQUIRE(db.executeSQL("SELECT id FROM t ORDER BY id;"));
+
+    // 预处理失败 / 约束失败：false 且 lastError 可读（不依赖 errMsg）
+    REQUIRE_FALSE(db.executeSQL("SELEC id FROM t;"));
+    REQUIRE_FALSE(db.getLastError().empty());
+    REQUIRE_FALSE(db.executeSQL("INSERT INTO t (id, v) VALUES (1, 'dup');"));
+    REQUIRE_FALSE(db.getLastError().empty());
+
+    // 单条语句语义：多条语句只执行第一条，后续语句不生效
+    REQUIRE(db.executeSQL("INSERT INTO t (id, v) VALUES (3, 'c'); INSERT INTO t (id, v) VALUES (4, 'd');"));
+    std::vector<Row> rows;
+    REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM t;", rows));
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows[0].integer("n") == 3);
+
+    // 参数化 executeSQL 失败路径
+    REQUIRE_FALSE(db.executeSQL("INSERT INTO t (id, v) VALUES (?, ?);",
+                                std::vector<SqlParam>{1, std::string("dup")}));
+    REQUIRE_FALSE(db.executeSQL("SELEC ?;", std::vector<SqlParam>{1}));
+
+    // PRAGMA user_version 往返（int 十进制即白名单形式）
+    REQUIRE(db.getUserVersion() == 0);
+    REQUIRE(db.setUserVersion(1));
+    REQUIRE(db.getUserVersion() == 1);
+    REQUIRE(db.setUserVersion(0));
+    REQUIRE(db.getUserVersion() == 0);
+
+    // 别名白名单：非法别名在拼接进 SQL 前被拒绝；合法别名可 ATTACH/DETACH
+    const std::string dir = workDir("statement_attach");
+    const std::string attached = dir + "/attached.db";
+    std::error_code ec;
+    fs::remove(attached, ec);
+    REQUIRE_FALSE(db.attachDatabase("bad alias", attached));
+    REQUIRE_FALSE(db.getLastError().empty());
+    REQUIRE_FALSE(db.attachDatabase("content\"; DROP TABLE t; --", attached));
+    REQUIRE_FALSE(db.detachDatabase("bad alias"));
+    REQUIRE(db.attachDatabase("content", attached));
+    REQUIRE(db.detachDatabase("content"));
+    // 已卸载的合法别名再次 DETACH：SQLite 报错 → false
+    REQUIRE_FALSE(db.detachDatabase("content"));
+    // 主库数据未被注入尝试影响
+    REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM t;", rows));
+    REQUIRE(rows[0].integer("n") == 3);
+
+    // 关闭后 executeSQL/setUserVersion 失败
+    db.close();
+    REQUIRE_FALSE(db.executeSQL("SELECT 1;"));
+    REQUIRE_FALSE(db.setUserVersion(1));
+}
+
+TEST_CASE("SQL 标识符与 schema 别名白名单", "[statement][database]") {
+    // 标识符白名单：仅 [A-Za-z_][A-Za-z0-9_]*
+    REQUIRE(dbschema::isSafeIdentifier("user"));
+    REQUIRE(dbschema::isSafeIdentifier("_tmp_1"));
+    REQUIRE(dbschema::isSafeIdentifier("d10_base_ability"));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier(""));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier("1abc"));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier("user name"));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier("user;DROP"));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier("user\" --"));
+    REQUIRE_FALSE(dbschema::isSafeIdentifier("用户"));
+    REQUIRE(dbschema::quoteIdentifier("user") == "\"user\"");
+    REQUIRE(dbschema::quoteIdentifier("bad name").empty());
+
+    // schema 别名白名单：仅主库 "" 与内容库 "content"
+    std::string prefix;
+    REQUIRE(bridge_schema::schemaPrefix("", prefix));
+    REQUIRE(prefix.empty());
+    REQUIRE(bridge_schema::schemaPrefix("content", prefix));
+    REQUIRE(prefix == "\"content\".");
+    REQUIRE_FALSE(bridge_schema::schemaPrefix("main", prefix));
+    REQUIRE_FALSE(bridge_schema::schemaPrefix("temp", prefix));
+    REQUIRE_FALSE(bridge_schema::schemaPrefix("CONTENT", prefix));
+    REQUIRE_FALSE(bridge_schema::schemaPrefix(" content", prefix));
+    REQUIRE_FALSE(bridge_schema::schemaPrefix("content\"; DROP TABLE user; --", prefix));
+
+    // 内省与列复制：合法名正常工作，非法表名在拼接前拒绝
+    DatabaseManager db;
+    REQUIRE(db.open(":memory:"));
+    REQUIRE(db.executeSQL("CREATE TABLE src (id INTEGER, name TEXT, keep TEXT);"));
+    REQUIRE(db.executeSQL("CREATE TABLE dst (id INTEGER, name TEXT, extra TEXT);"));
+    REQUIRE(db.executeSQL("INSERT INTO src (id, name, keep) VALUES (1, '甲', 'x');"));
+    REQUIRE(dbschema::tableExists(db.getConnection(), "src"));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "no_such"));
+    const std::set<std::string> cols = dbschema::tableColumns(db.getConnection(), "src");
+    REQUIRE(cols == std::set<std::string>({"id", "name", "keep"}));
+    REQUIRE(dbschema::tableColumns(db.getConnection(), "src; DROP TABLE src;").empty());
+    REQUIRE(dbschema::tableColumns(db.getConnection(), "").empty());
+    REQUIRE_FALSE(dbschema::copyCommonColumns(db.getConnection(), "src; DROP", "dst"));
+    REQUIRE_FALSE(dbschema::copyCommonColumns(db.getConnection(), "src", "dst; DROP"));
+    REQUIRE(dbschema::copyCommonColumns(db.getConnection(), "src", "dst"));
+    std::vector<Row> rows;
+    REQUIRE(db.queryRows("SELECT id, name, extra FROM dst;", rows));
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows[0].integer("id") == 1);
+    REQUIRE(rows[0].text("name") == "甲");
+    REQUIRE(rows[0].isNull("extra"));
 }

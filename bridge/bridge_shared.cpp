@@ -16,11 +16,13 @@ EngineState g_engine;
 // 执行不返回结果集的 SQL；失败记日志。
 bool execRawSql(sqlite3* db, const char* sql)
 {
-    char* err = nullptr;
-    const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &err);
-    if (rc != SQLITE_OK) {
-        LOG_ERROR("bridge: execSql 失败: {}", err ? err : "?");
-        sqlite3_free(err);
+    Statement stmt(db, sql ? sql : "");
+    if (!stmt.ok()) {
+        LOG_ERROR("bridge: execSql 失败: {}", stmt.error());
+        return false;
+    }
+    if (stmt.step() != SQLITE_DONE) {
+        LOG_ERROR("bridge: execSql 失败: {}", stmt.error());
         return false;
     }
     return true;

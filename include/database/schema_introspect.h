@@ -14,6 +14,28 @@
 // 桥层共用，避免三处各写一份行为漂移；改这里时注意所有调用方。
 namespace dbschema {
 
+// SQL 标识符白名单：仅 [A-Za-z_][A-Za-z0-9_]*。
+// 需要把表名/列名拼进 SQL 时先经 quoteIdentifier；其余一律拒绝（防标识符拼接注入）。
+inline bool isSafeIdentifier(const std::string& name)
+{
+    if (name.empty()) return false;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        const bool alpha =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        const bool digit = (c >= '0' && c <= '9');
+        if (i == 0 ? !alpha : !(alpha || digit)) return false;
+    }
+    return true;
+}
+
+// 已校验标识符的双引号形式；非法标识符返回空串（调用方须判空）。
+inline std::string quoteIdentifier(const std::string& name)
+{
+    if (!isSafeIdentifier(name)) return {};
+    return "\"" + name + "\"";
+}
+
 // 表是否存在（type='table'，排除 view/索引）
 inline bool tableExists(sqlite3* db, const std::string& table)
 {
@@ -49,8 +71,10 @@ inline std::set<std::string> tableColumns(sqlite3* db, const std::string& table)
 {
     std::set<std::string> cols;
     if (!db) return cols;
+    const std::string quoted = quoteIdentifier(table);
+    if (quoted.empty()) return cols;
     sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, ("PRAGMA table_info(" + table + ")").c_str(), -1, &stmt, nullptr)
+    if (sqlite3_prepare_v2(db, ("PRAGMA table_info(" + quoted + ")").c_str(), -1, &stmt, nullptr)
         != SQLITE_OK) {
         return cols;
     }
@@ -67,6 +91,9 @@ inline std::set<std::string> tableColumns(sqlite3* db, const std::string& table)
 inline bool copyCommonColumns(sqlite3* db, const std::string& from, const std::string& to)
 {
     if (!db) return false;
+    const std::string fromQ = quoteIdentifier(from);
+    const std::string toQ = quoteIdentifier(to);
+    if (fromQ.empty() || toQ.empty()) return false;
     const std::set<std::string> fromCols = tableColumns(db, from);
     const std::set<std::string> toCols = tableColumns(db, to);
     std::vector<std::string> cols;
@@ -75,11 +102,15 @@ inline bool copyCommonColumns(sqlite3* db, const std::string& from, const std::s
     }
     if (cols.empty()) return true;
 
-    std::string sql = "INSERT INTO " + to + " (";
-    for (size_t i = 0; i < cols.size(); i++) sql += (i ? ", " : "") + cols[i];
+    std::string sql = "INSERT INTO " + toQ + " (";
+    for (size_t i = 0; i < cols.size(); i++) {
+        const std::string col = quoteIdentifier(cols[i]);
+        if (col.empty()) return false;
+        sql += (i ? ", " : "") + col;
+    }
     sql += ") SELECT ";
-    for (size_t i = 0; i < cols.size(); i++) sql += (i ? ", " : "") + cols[i];
-    sql += " FROM " + from + ";";
+    for (size_t i = 0; i < cols.size(); i++) sql += (i ? ", " : "") + quoteIdentifier(cols[i]);
+    sql += " FROM " + fromQ + ";";
 
     char* err = nullptr;
     const int rc = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &err);

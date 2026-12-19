@@ -1,4 +1,5 @@
 #include "database/DatabaseManager.h"
+#include "database/schema_introspect.h"
 #include "utils/Logger.h"
 #include <nowide/convert.hpp>
 #include <utility>
@@ -59,7 +60,12 @@ bool DatabaseManager::attachDatabase(const std::string& alias, const std::string
         lastError = "数据库未打开";
         return false;
     }
-    const std::string sql = "ATTACH DATABASE ? AS " + alias + ";";
+    const std::string quotedAlias = dbschema::quoteIdentifier(alias);
+    if (quotedAlias.empty()) {
+        lastError = "非法数据库别名";
+        return false;
+    }
+    const std::string sql = "ATTACH DATABASE ? AS " + quotedAlias + ";";
     Statement stmt(db, sql, &lastError);
     if (!stmt.ok()) return false;
     if (!stmt.bind({dbPath})) return false;
@@ -75,7 +81,12 @@ bool DatabaseManager::detachDatabase(const std::string& alias) {
         lastError = "数据库未打开";
         return false;
     }
-    const std::string sql = "DETACH DATABASE " + alias + ";";
+    const std::string quotedAlias = dbschema::quoteIdentifier(alias);
+    if (quotedAlias.empty()) {
+        lastError = "非法数据库别名";
+        return false;
+    }
+    const std::string sql = "DETACH DATABASE " + quotedAlias + ";";
     return executeSQL(sql);
 }
 
@@ -93,6 +104,7 @@ int DatabaseManager::getUserVersion() const {
 }
 
 bool DatabaseManager::setUserVersion(int version) {
+    // PRAGMA 值语法不支持 ? 参数绑定；version 为 int，纯十进制文本即白名单形式。
     return executeSQL("PRAGMA user_version = " + std::to_string(version) + ";");
 }
 
@@ -102,14 +114,14 @@ bool DatabaseManager::executeSQL(const std::string& sql) {
         return false;
     }
 
-    // TODO(维护者): errMsg 失败且未分配时为 nullptr，直接赋给 std::string 是 UB；
-    // 改用 Statement/queryRows 后消除。
-    char* errMsg = nullptr;
-    int rc = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &errMsg);
-
-    if (rc != SQLITE_OK) {
-        lastError = errMsg;
-        sqlite3_free(errMsg);
+    Statement stmt(db, sql, &lastError);
+    if (!stmt.ok()) return false;
+    int rc = SQLITE_DONE;
+    while ((rc = stmt.step()) == SQLITE_ROW) {
+        // 兼容返回行的语句（旧 sqlite3_exec 语义）：忽略行内容，执行到 DONE。
+    }
+    if (rc != SQLITE_DONE) {
+        lastError = stmt.error().empty() ? sqlite3_errmsg(db) : stmt.error();
         return false;
     }
 

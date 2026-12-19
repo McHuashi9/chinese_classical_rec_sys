@@ -67,7 +67,10 @@ public:
     bool setUserVersion(int version);
 
     /**
-     * @brief 执行不返回结果的 SQL 语句（如 CREATE, INSERT, UPDATE）
+     * @brief 执行单条 SQL 语句（如 CREATE, INSERT, UPDATE, PRAGMA 赋值）
+     *
+     * 多条语句只执行第一条（与 Statement/sqlite3_prepare_v2 一致）；逐条调用。
+     * 返回结果集的语句也会执行到底（行被忽略）。失败返回 false，lastError 已置。
      * @param sql SQL 语句
      * @return true 成功，false 失败
      */

@@ -2,11 +2,8 @@
 #include "database/schema_introspect.h"
 #include "utils/Logger.h"
 #include <sqlite3.h>
-#include <cstdlib>
 #include <ctime>
 #include <set>
-#include <unordered_map>
-#include <functional>
 #include <utility>
 #include <vector>
 
@@ -228,92 +225,49 @@ bool UserRepository::initTable() {
     return true;
 }
 
-static int getUserCallback(void* data, int argc, char** argv, char** azColName) {
-    struct GetUserData {
-        User* user;
-        bool found;
-    };
-    auto* gd = static_cast<GetUserData*>(data);
-    User* user = gd->user;
-    gd->found = true;
-    
-    // 字段映射表：列名 -> setter函数
-    static const std::unordered_map<std::string, std::function<void(User*, const char*)>> fieldMap = {
-        {"d1_ability", [](User* u, const char* v) { u->setAbility(0, std::atof(v)); }},
-        {"d2_ability", [](User* u, const char* v) { u->setAbility(1, std::atof(v)); }},
-        {"d3_ability", [](User* u, const char* v) { u->setAbility(2, std::atof(v)); }},
-        {"d4_ability", [](User* u, const char* v) { u->setAbility(3, std::atof(v)); }},
-        {"d5_ability", [](User* u, const char* v) { u->setAbility(4, std::atof(v)); }},
-        {"d6_ability", [](User* u, const char* v) { u->setAbility(5, std::atof(v)); }},
-        {"d7_ability", [](User* u, const char* v) { u->setAbility(6, std::atof(v)); }},
-        {"d8_ability", [](User* u, const char* v) { u->setAbility(7, std::atof(v)); }},
-        {"d9_ability", [](User* u, const char* v) { u->setAbility(8, std::atof(v)); }},
-        {"d10_ability", [](User* u, const char* v) { u->setAbility(9, std::atof(v)); }},
-        {"d1_base_ability", [](User* u, const char* v) { u->setBaseAbility(0, std::atof(v)); }},
-        {"d2_base_ability", [](User* u, const char* v) { u->setBaseAbility(1, std::atof(v)); }},
-        {"d3_base_ability", [](User* u, const char* v) { u->setBaseAbility(2, std::atof(v)); }},
-        {"d4_base_ability", [](User* u, const char* v) { u->setBaseAbility(3, std::atof(v)); }},
-        {"d5_base_ability", [](User* u, const char* v) { u->setBaseAbility(4, std::atof(v)); }},
-        {"d6_base_ability", [](User* u, const char* v) { u->setBaseAbility(5, std::atof(v)); }},
-        {"d7_base_ability", [](User* u, const char* v) { u->setBaseAbility(6, std::atof(v)); }},
-        {"d8_base_ability", [](User* u, const char* v) { u->setBaseAbility(7, std::atof(v)); }},
-        {"d9_base_ability", [](User* u, const char* v) { u->setBaseAbility(8, std::atof(v)); }},
-        {"d10_base_ability", [](User* u, const char* v) { u->setBaseAbility(9, std::atof(v)); }},
-        {"eta", [](User* u, const char* v) { u->setEta(std::atof(v)); }},
-        {"d1_quiz_count", [](User* u, const char* v) { u->setQuizCount(0, std::atoi(v)); }},
-        {"d2_quiz_count", [](User* u, const char* v) { u->setQuizCount(1, std::atoi(v)); }},
-        {"d3_quiz_count", [](User* u, const char* v) { u->setQuizCount(2, std::atoi(v)); }},
-        {"d4_quiz_count", [](User* u, const char* v) { u->setQuizCount(3, std::atoi(v)); }},
-        {"d5_quiz_count", [](User* u, const char* v) { u->setQuizCount(4, std::atoi(v)); }},
-        {"d6_quiz_count", [](User* u, const char* v) { u->setQuizCount(5, std::atoi(v)); }},
-        {"d7_quiz_count", [](User* u, const char* v) { u->setQuizCount(6, std::atoi(v)); }},
-        {"d8_quiz_count", [](User* u, const char* v) { u->setQuizCount(7, std::atoi(v)); }},
-        {"d9_quiz_count", [](User* u, const char* v) { u->setQuizCount(8, std::atoi(v)); }},
-        {"d10_quiz_count", [](User* u, const char* v) { u->setQuizCount(9, std::atoi(v)); }},
-        {"last_read_time", [](User* u, const char* v) { u->setLastReadTime(static_cast<time_t>(std::atol(v))); }}
-    };
-    
-    for (int i = 0; i < argc; i++) {
-        if (argv[i]) {
-            auto it = fieldMap.find(azColName[i]);
-            if (it != fieldMap.end()) {
-                it->second(user, argv[i]);
-            }
-        }
-    }
-    
-    return 0;
-}
-
 bool UserRepository::getUser(User& user, int userId) {
     if (!db || !db->getConnection()) {
         return false;
     }
-    
-    const std::string sql = "SELECT d1_ability, d2_ability, d3_ability, d4_ability, "
-                      "d5_ability, d6_ability, d7_ability, d8_ability, d9_ability, d10_ability, "
-                      "d1_base_ability, d2_base_ability, d3_base_ability, d4_base_ability, "
-                      "d5_base_ability, d6_base_ability, d7_base_ability, d8_base_ability, "
-                      "d9_base_ability, d10_base_ability, eta, "
-                      "d1_quiz_count, d2_quiz_count, d3_quiz_count, d4_quiz_count, d5_quiz_count, "
-                      "d6_quiz_count, d7_quiz_count, d8_quiz_count, d9_quiz_count, d10_quiz_count, "
-                      "last_read_time "
-                      "FROM user WHERE id = " + std::to_string(userId) + ";";
-    char* errMsg = nullptr;
 
-    struct GetUserData { User* user; bool found = false; } gd = {&user, false};
+    const char* sql =
+        "SELECT d1_ability, d2_ability, d3_ability, d4_ability, "
+        "d5_ability, d6_ability, d7_ability, d8_ability, d9_ability, d10_ability, "
+        "d1_base_ability, d2_base_ability, d3_base_ability, d4_base_ability, "
+        "d5_base_ability, d6_base_ability, d7_base_ability, d8_base_ability, "
+        "d9_base_ability, d10_base_ability, eta, "
+        "d1_quiz_count, d2_quiz_count, d3_quiz_count, d4_quiz_count, d5_quiz_count, "
+        "d6_quiz_count, d7_quiz_count, d8_quiz_count, d9_quiz_count, d10_quiz_count, "
+        "last_read_time "
+        "FROM user WHERE id = ?;";
 
-    // TODO(维护者): 裸 sqlite3_exec + C 回调的 errMsg 在失败时可能为 nullptr；
-    // 改用 queryRows/Statement 后消除。该路径的 id 拼接无注入面（userId 为 int）。
-    int rc = sqlite3_exec(db->getConnection(), sql.c_str(), getUserCallback, &gd, &errMsg);
-    
-    if (rc != SQLITE_OK) {
-        LOG_ERROR("查询用户失败: {}", errMsg);
-        sqlite3_free(errMsg);
+    std::vector<Row> rows;
+    if (!db->queryRows(sql, std::vector<SqlParam>{userId}, rows)) {
+        LOG_ERROR("查询用户失败: {}", db->getLastError());
         return false;
     }
-    
-    return gd.found;
+    if (rows.empty()) {
+        return false;
+    }
+
+    // 与旧回调语义一致：只覆盖非 NULL 列，NULL 列保留调用方传入的 User 状态。
+    const Row& row = rows[0];
+    for (int i = 0; i < 10; ++i) {
+        const std::string suffix = std::to_string(i + 1);
+        const std::string ability = "d" + suffix + "_ability";
+        if (!row.isNull(ability)) user.setAbility(i, row.real(ability));
+        const std::string baseAbility = "d" + suffix + "_base_ability";
+        if (!row.isNull(baseAbility)) user.setBaseAbility(i, row.real(baseAbility));
+        const std::string quizCount = "d" + suffix + "_quiz_count";
+        if (!row.isNull(quizCount)) {
+            user.setQuizCount(i, static_cast<int>(row.integer(quizCount)));
+        }
+    }
+    if (!row.isNull("eta")) user.setEta(row.real("eta"));
+    if (!row.isNull("last_read_time")) {
+        user.setLastReadTime(static_cast<time_t>(row.integer("last_read_time")));
+    }
+    return true;
 }
 
 bool UserRepository::saveUser(const User& user, int userId) {
