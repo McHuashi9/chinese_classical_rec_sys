@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chinese_classical_rec_sys/engine/announcement.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/announcement_dialog.dart';
+import 'package:chinese_classical_rec_sys/widgets/simple_markdown.dart';
 
 /// 弹窗渲染用例的固定文案：弹窗只负责渲染，正文由调用方提供。
 /// 不再引用引擎里的兜底公告——那份兜底文案已删除（公告唯一真相源是 asset）。
@@ -121,5 +122,58 @@ void main() {
     expect(find.textContaining('logs/'), findsOneWidget);
     expect(find.textContaining('**'), findsNothing);
     expect(find.textContaining('`'), findsNothing);
+  });
+
+  testWidgets('真实公告 asset 经对话框渲染：作者的话与版本改动条目均可见', (tester) async {
+    final announcement = await loadCurrentAnnouncement();
+    expect(announcement, isNotNull, reason: '内置公告 asset 应能解析出带 id 的公告');
+    expect(announcement!.id, isNotEmpty);
+    final bullets = announcement.markdown
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.startsWith('- '))
+        .map((line) =>
+            line.substring(2).replaceAll('**', '').replaceAll('`', ''))
+        .toList();
+    expect(bullets, isNotEmpty, reason: '版本改动至少应有一条可见条目');
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+          accentColor: AppTheme.vermilion),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: () => AnnouncementDialog.show(
+                context,
+                announcement: announcement,
+              ),
+              child: const Text('打开公告'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开公告'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('作者的话'), findsOneWidget);
+    expect(find.byType(SimpleMarkdown), findsOneWidget);
+    expect(find.text('版本改动'), findsOneWidget);
+    expect(
+      find.textContaining('感谢您使用文言文推荐系统', findRichText: true),
+      findsOneWidget,
+    );
+    for (final bullet in bullets) {
+      expect(
+        find.textContaining(bullet, findRichText: true),
+        findsOneWidget,
+        reason: '版本改动条目应渲染：$bullet',
+      );
+    }
+    // 正文渲染后不应残留 Markdown 标记
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+    expect(find.textContaining('##', findRichText: true), findsNothing);
+    expect(find.text('知道了'), findsOneWidget);
   });
 }
