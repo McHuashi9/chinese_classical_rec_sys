@@ -462,6 +462,112 @@ void main() {
       expect(coord.switchProfile(1), isTrue);
       expect(coord.switchProfile(9999), isFalse);
     });
+
+    test('切换档案后刷新初始化状态：未初始化档案 false，切回已初始化档案 true', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final lib = _tryLoadLibrary();
+      if (lib == null) {
+        markTestSkipped('未找到 libchinese_core.so，先执行 cmake --build build');
+        return;
+      }
+      if (!pythonAvailable) {
+        markTestSkipped('未找到 python3，无法生成纯内容 fixture');
+        return;
+      }
+      final work = Directory.systemTemp.createTempSync('engine_chain_init_switch');
+      final dbPath = '${work.path}/classical.db';
+      final userPath = '${work.path}/user.db';
+      _copyAssetDb(dbPath);
+
+      final coord = AppCoordinator(
+        navCtrl: NavigationController(),
+        settingsCtrl: SettingsController(),
+        readingCtrl: ReadingController(ReadTracker()),
+        userCtrl: UserController(),
+        readTracker: ReadTracker(),
+      );
+      addTearDown(() {
+        coord.dispose();
+        try {
+          work.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+
+      expect(await coord.init(dbPath, userPath, lib), isTrue);
+      // 默认档案 1 完成强制初始化；新建档案默认未初始化。
+      _initDefaultProfile(coord.bridge!);
+      expect(coord.userCtrl.refreshInitState(), isTrue);
+      expect(coord.userCtrl.isInitialized, isTrue);
+
+      final id = coord.createProfile('小明');
+      expect(id, isNotNull);
+      expect(coord.switchProfile(id!), isTrue);
+      expect(coord.userCtrl.activeUserId, id);
+      expect(coord.userCtrl.isInitialized, isFalse,
+          reason: '新档案默认未初始化，切换后必须刷新初始化状态');
+      expect(coord.settingsCtrl.error, isNull,
+          reason: '未初始化档案不触发推荐失败提示');
+
+      expect(coord.switchProfile(1), isTrue);
+      expect(coord.userCtrl.activeUserId, 1);
+      expect(coord.userCtrl.isInitialized, isTrue,
+          reason: '切回已初始化档案后应恢复为 true');
+    });
+
+    test('启动恢复未初始化档案：activateSavedProfile 后 activeUserId 与 isInitialized 同步', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final lib = _tryLoadLibrary();
+      if (lib == null) {
+        markTestSkipped('未找到 libchinese_core.so，先执行 cmake --build build');
+        return;
+      }
+      if (!pythonAvailable) {
+        markTestSkipped('未找到 python3，无法生成纯内容 fixture');
+        return;
+      }
+      final work = Directory.systemTemp.createTempSync('engine_chain_init_restore');
+      final dbPath = '${work.path}/classical.db';
+      final userPath = '${work.path}/user.db';
+      _copyAssetDb(dbPath);
+
+      final coord = AppCoordinator(
+        navCtrl: NavigationController(),
+        settingsCtrl: SettingsController(),
+        readingCtrl: ReadingController(ReadTracker()),
+        userCtrl: UserController(),
+        readTracker: ReadTracker(),
+      );
+      addTearDown(() {
+        coord.dispose();
+        try {
+          work.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+
+      expect(await coord.init(dbPath, userPath, lib), isTrue);
+      _initDefaultProfile(coord.bridge!);
+      expect(coord.userCtrl.refreshInitState(), isTrue);
+      expect(coord.userCtrl.isInitialized, isTrue);
+
+      final id = coord.createProfile('小明');
+      expect(id, isNotNull);
+      // 模拟上次使用未初始化档案：引擎/内存当前仍停在已初始化的默认档案 1。
+      await prefs.setInt('active_user_id', id!);
+      coord.initRemoteDbSync(prefs, work.path);
+      expect(coord.userCtrl.activeUserId, 1);
+      expect(coord.userCtrl.isInitialized, isTrue);
+
+      coord.activateSavedProfile();
+
+      expect(coord.userCtrl.activeUserId, id);
+      expect(coord.userCtrl.isInitialized, isFalse,
+          reason: '恢复未初始化档案后 needsInitGuide 才能为 true');
+      expect(FfiProfileRepository(coord.bridge!).activeUserId(), id);
+      expect(prefs.getInt('active_user_id'), id);
+    });
   });
 
   group('AppCoordinator 远程同步失败路径（R1）', () {

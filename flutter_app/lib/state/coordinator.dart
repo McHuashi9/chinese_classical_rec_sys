@@ -269,6 +269,13 @@ class AppCoordinator {
       return false;
     }
 
+    // 先刷新初始化状态：_reloadUserScopedState 内的推荐会按该状态决定是否走
+    // 强制初始化闸门（未初始化档案不应触发 recommend 失败提示）。
+    if (!userCtrl.refreshInitState()) {
+      final error = userCtrl.initStateError;
+      AppLogger().warn(
+          '切换档案 $id 后刷新初始化状态失败: ${error?.codeName ?? '初始化状态不可读'}，保留原状态');
+    }
     _reloadUserScopedState();
     _prefs?.setInt('active_user_id', id);
     return true;

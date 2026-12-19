@@ -121,6 +121,7 @@ void main() {
       repo.initialized = true;
       expect(ctrl.refreshInitState(), isTrue);
       expect(ctrl.isInitialized, isTrue);
+      expect(ctrl.initStateError, isNull);
 
       final logs = <String>[];
       AppLogger().sinkOverride = (level, message) => logs.add('$level:$message');
@@ -131,10 +132,18 @@ void main() {
 
       expect(ctrl.refreshInitState(), isFalse);
       expect(ctrl.isInitialized, isTrue, reason: '查询失败不得改写已缓存状态');
+      expect(ctrl.initStateError?.codeName, 'BRIDGE_ERR_GENERIC');
       expect(notified, 0, reason: '查询失败不通知监听者');
       expect(logs.join('\n'), contains('refreshInitState 失败'));
       expect(logs.join('\n'), contains('user_is_initialized'));
       expect(logs.join('\n'), contains('BRIDGE_ERR_GENERIC'));
+
+      // 后续查询恢复成功后失败原因清空，状态按新结果更新。
+      repo.throwOnIsInitialized = false;
+      repo.initialized = false;
+      expect(ctrl.refreshInitState(), isTrue);
+      expect(ctrl.initStateError, isNull);
+      expect(ctrl.isInitialized, isFalse);
     });
 
     test('refreshInitState 未初始化状态查询失败：保持 false 且不抛出', () {

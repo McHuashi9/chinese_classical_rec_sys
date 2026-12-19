@@ -109,6 +109,16 @@ void main() {
     expect(controller.state.phase, StartupPhase.ready);
   });
 
+  test('老用户当前档案未完成初始化：needsInitGuide 为 true 时执行初始化引导', () async {
+    final driver = FakeStartupDriver()..needsInitGuide = true;
+    final controller = StartupController(driver: driver);
+
+    await controller.start();
+
+    expect(driver.calls, contains('showInitGuide'));
+    expect(controller.state.phase, StartupPhase.ready);
+  });
+
   test('prepare 返回失败：进入 fatal 且不执行后续步骤', () async {
     final driver = FakeStartupDriver()
       ..prepareResult = const StartupPrepareResult.failure('数据库打开失败');

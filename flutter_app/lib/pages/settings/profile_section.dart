@@ -97,15 +97,30 @@ Future<void> _switchProfile(
     BuildContext context, AppCoordinator coord, UserProfile profile) async {
   final ok = coord.switchProfile(profile.id);
   if (!context.mounted) return;
-  if (ok) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已切换到“${profile.name}”')),
-    );
-  } else {
+  if (!ok) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('切换用户失败（${profile.name}）')),
     );
+    return;
   }
+  // switchProfile 成功只保证引擎/内存已切换；此处再取初始化状态结果决定去向。
+  final refreshOk = coord.userCtrl.refreshInitState();
+  if (!context.mounted) return;
+  if (!refreshOk) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已切换到“${profile.name}”，但初始化状态读取失败，请重启应用')),
+    );
+    return;
+  }
+  if (!coord.userCtrl.isInitialized) {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const InitOnboardingPage()),
+    );
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('已切换到“${profile.name}”')),
+  );
 }
 
 Future<void> _showCreateProfileDialog(

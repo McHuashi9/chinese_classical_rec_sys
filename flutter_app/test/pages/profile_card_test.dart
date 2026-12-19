@@ -326,4 +326,77 @@ void main() {
     expect(find.text('小红'), findsOneWidget);
     expect(find.byType(InitOnboardingPage), findsNothing);
   });
+
+  testWidgets('切换到未初始化档案：进入初始化引导而非停留在设置页', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final settingsCtrl = SettingsController();
+    final userCtrl = UserController()..initProfiles(_FakeProfileRepository());
+    userCtrl.refreshProfiles();
+    userCtrl.initUserInitRepository(_FakeInitRepo(initialized: false));
+    final coord = _makeSwitchableCoordinator(userCtrl, settingsCtrl);
+
+    await tester.pumpWidget(_wrap(userCtrl, coord, settingsCtrl));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小明'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InitOnboardingPage), findsOneWidget,
+        reason: '切到未初始化档案必须进入初始化引导');
+    expect(find.text('初始化引导'), findsOneWidget);
+    expect(find.text('已切换到“小明”'), findsNothing);
+  });
+
+  testWidgets('切换到已初始化档案：仅提示已切换，不进入初始化引导', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final settingsCtrl = SettingsController();
+    final userCtrl = UserController()..initProfiles(_FakeProfileRepository());
+    userCtrl.refreshProfiles();
+    userCtrl.initUserInitRepository(_FakeInitRepo(initialized: true));
+    final coord = _makeSwitchableCoordinator(userCtrl, settingsCtrl);
+
+    await tester.pumpWidget(_wrap(userCtrl, coord, settingsCtrl));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小明'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已切换到“小明”'), findsOneWidget);
+    expect(find.byType(InitOnboardingPage), findsNothing);
+  });
+
+  testWidgets('切换到档案后初始化状态读取失败：提示失败且不误推引导', (tester) async {
+    AppLogger().sinkOverride = (_, __) {};
+    addTearDown(() => AppLogger().sinkOverride = null);
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final settingsCtrl = SettingsController();
+    final userCtrl = UserController()..initProfiles(_FakeProfileRepository());
+    userCtrl.refreshProfiles();
+    userCtrl.initUserInitRepository(_ThrowingInitRepo());
+    final coord = _makeSwitchableCoordinator(userCtrl, settingsCtrl);
+
+    await tester.pumpWidget(_wrap(userCtrl, coord, settingsCtrl));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小明'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull, reason: '查询失败不得从 UI 回调穿出');
+    expect(find.text('已切换到“小明”，但初始化状态读取失败，请重启应用'), findsOneWidget);
+    expect(find.byType(InitOnboardingPage), findsNothing,
+        reason: '状态未知时不得凭旧缓存误推初始化引导');
+    expect(find.text('已切换到“小明”'), findsNothing);
+  });
 }

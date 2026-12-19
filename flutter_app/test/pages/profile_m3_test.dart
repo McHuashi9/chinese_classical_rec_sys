@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 
 import 'package:chinese_classical_rec_sys/engine/profile_repository.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
+import 'package:chinese_classical_rec_sys/engine/user_init_repository.dart';
+import 'package:chinese_classical_rec_sys/models/question.dart';
+import 'package:chinese_classical_rec_sys/models/user.dart';
 import 'package:chinese_classical_rec_sys/models/user_profile.dart';
 import 'package:chinese_classical_rec_sys/pages/settings_page.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
@@ -83,6 +86,25 @@ class _FakeCoordinator extends AppCoordinator {
   }
 }
 
+/// 初始化状态仓库替身：切换档案后读取初始化状态需要已注入仓库。
+class _FakeInitRepo implements UserInitRepository {
+  _FakeInitRepo({required this.initialized});
+
+  final bool initialized;
+
+  @override
+  bool isInitialized() => initialized;
+
+  @override
+  List<Question> initQuestions() => const [];
+
+  @override
+  void disposeInitQuestions(List<Question> questions) {}
+
+  @override
+  User? applyInit(List<int> qids, List<int> choices) => null;
+}
+
 _FakeCoordinator _makeCoordinator() {
   final navCtrl = NavigationController();
   final settingsCtrl = SettingsController();
@@ -98,6 +120,7 @@ _FakeCoordinator _makeCoordinator() {
   ]);
   userCtrl.initProfiles(repo);
   userCtrl.refreshProfiles();
+  userCtrl.initUserInitRepository(_FakeInitRepo(initialized: true));
   return _FakeCoordinator(
     navCtrl: navCtrl,
     settingsCtrl: settingsCtrl,

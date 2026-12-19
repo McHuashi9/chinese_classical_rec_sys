@@ -30,6 +30,9 @@ class UserController extends ChangeNotifier {
   /// 当前档案是否已完成强制初始化。
   bool _isInitialized = false;
 
+  /// 最近一次 [refreshInitState] 查询失败的原因；成功、未注入仓库或尚未调用时为 null。
+  FfiException? _initStateError;
+
   /// 到期错题数缓存（-1 = 未加载；答题/复习提交后置脏）
   int _reviewCount = -1;
 
@@ -67,6 +70,9 @@ class UserController extends ChangeNotifier {
 
   /// 当前档案是否已完成强制初始化。
   bool get isInitialized => _isInitialized;
+
+  /// 最近一次 [refreshInitState] 的失败原因；成功或未查询时为 null。
+  FfiException? get initStateError => _initStateError;
 
   /// 从 FFI 重拉档案列表与当前档案 id；成功返回 true（仓库未注入返回 false）
   bool refreshProfiles() {
@@ -155,14 +161,19 @@ class UserController extends ChangeNotifier {
   /// 查询失败时记录操作与错误码，保持原状态不变且不通知监听者，异常不穿出。
   bool refreshInitState() {
     final repo = _initRepo;
-    if (repo == null) return false;
+    if (repo == null) {
+      _initStateError = null;
+      return false;
+    }
     try {
       _isInitialized = repo.isInitialized();
     } on FfiException catch (e) {
+      _initStateError = e;
       AppLogger().warn(
           'refreshInitState 失败: 读取初始化状态异常 operation=${e.operation} code=${e.codeName}');
       return false;
     }
+    _initStateError = null;
     notifyListeners();
     return true;
   }
