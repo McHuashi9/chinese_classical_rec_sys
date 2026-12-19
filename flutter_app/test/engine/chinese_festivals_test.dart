@@ -25,5 +25,41 @@ void main() {
       expect(festivalForToday(DateTime(2024, 8, 11)), isNull);
       expect(festivalForToday(DateTime(2024, 2, 14)), isNull);
     });
+
+    test('festivalsForToday 返回当天全部命中项', () {
+      expect(festivalsForToday(DateTime(2024, 8, 10)).map((f) => f.id), ['qixi']);
+      expect(festivalsForToday(DateTime(2024, 8, 9)), isEmpty);
+    });
+
+    test('同日多节日按注册顺序全部返回，不静默丢弃后续', () {
+      const registry = [
+        Festival(
+          id: 'first',
+          lunarMonth: 7,
+          lunarDay: 7,
+          title: '节日甲',
+          subtitle: '甲',
+          content: '甲内容',
+        ),
+        Festival(
+          id: 'second',
+          lunarMonth: 7,
+          lunarDay: 7,
+          title: '节日乙',
+          subtitle: '乙',
+          content: '乙内容',
+        ),
+        Festival(
+          id: 'other',
+          lunarMonth: 7,
+          lunarDay: 8,
+          title: '节日丙',
+          subtitle: '丙',
+          content: '丙内容',
+        ),
+      ];
+      final matches = festivalsForToday(DateTime(2024, 8, 10), registry: registry);
+      expect(matches.map((f) => f.id), ['first', 'second']);
+    });
   });
 }

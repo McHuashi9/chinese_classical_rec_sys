@@ -117,11 +117,9 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
     await prefs.setString(kAnnouncementSeenIdKey, announcement.id);
   }
 
-  Future<void> _maybeShowFestival() async {
-    final festival = festivalForToday(DateTime.now());
-    if (festival == null || !mounted) return;
-    await FestivalDialog.show(context, festival: festival);
-  }
+  /// 节日入口：展示 [now] 当天命中的全部节日弹窗；内部不再读取系统时钟。
+  Future<void> _maybeShowFestival(DateTime now) =>
+      showFestivalDialogs(context, now);
 
   Future<bool> _showWelcome() async {
     if (!mounted) return false;
@@ -489,6 +487,21 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
   }
 }
 
+/// 节日入口：按注入时间 [now] 依次展示当天命中的全部节日弹窗。
+///
+/// 每个弹窗关闭后才展示下一个；[context] 不再 mounted 时立即停止，不再使用该
+/// BuildContext。[registry] 省略时使用内置节日注册表。
+Future<void> showFestivalDialogs(
+  BuildContext context,
+  DateTime now, {
+  List<Festival>? registry,
+}) async {
+  for (final festival in festivalsForToday(now, registry: registry)) {
+    if (!context.mounted) return;
+    await FestivalDialog.show(context, festival: festival);
+  }
+}
+
 DynamicLibrary _loadCoreLibrary() {
   if (Platform.isLinux) {
     final execDir = File(Platform.resolvedExecutable).parent;
@@ -610,7 +623,7 @@ class _MainShellStartupDriver implements StartupDriver {
   Future<void> showAnnouncement() => shell._maybeShowAnnouncement(_prefs!);
 
   @override
-  Future<void> showFestival() => shell._maybeShowFestival();
+  Future<void> showFestival() => shell._maybeShowFestival(DateTime.now());
 
   @override
   Future<bool> showWelcome() => shell._showWelcome();

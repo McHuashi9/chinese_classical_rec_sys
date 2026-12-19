@@ -39,12 +39,20 @@ const List<Festival> _festivals = [
   ),
 ];
 
-/// 返回公历 [now] 当天命中的农历节日；没有则返回 `null`。
+/// 返回公历 [now] 当天命中的全部农历节日，按注册顺序；没有则返回空列表。
+///
+/// [registry] 省略时使用内置注册表。
+List<Festival> festivalsForToday(DateTime now, {List<Festival>? registry}) {
+  final candidates = registry ?? _festivals;
+  return [
+    for (final festival in candidates)
+      if (isLunarFestivalToday(now, festival.lunarMonth, festival.lunarDay))
+        festival,
+  ];
+}
+
+/// 返回公历 [now] 当天命中的首个农历节日；没有则返回 `null`。
 Festival? festivalForToday(DateTime now) {
-  for (final festival in _festivals) {
-    if (isLunarFestivalToday(now, festival.lunarMonth, festival.lunarDay)) {
-      return festival;
-    }
-  }
-  return null;
+  final matches = festivalsForToday(now);
+  return matches.isEmpty ? null : matches.first;
 }
