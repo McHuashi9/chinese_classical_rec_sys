@@ -103,7 +103,7 @@ git add flutter_app/assets/data/classical.db flutter_app/assets/data/db_version.
    python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
    ```
 
-   校验：旧库仍存在的 `old_id`，其 `old_q_key` 必须与旧库一致；`new_q_key` 在新题库唯一命中且不是旧库其他题的 q_key；旧 q_key 仍在新题库时不能 remap / retired；remap 不跨篇（`title` + `author` 一致）。旧库已不存在的 retired `old_id` 无法核验其历史 `old_q_key`，只能依赖历史上界（`max(questions.id)` 与 `sqlite_sequence.seq` 较大值）要求 `old_id` 不超过上界，并检查 `old_q_key` 不得是旧库现役题目的 q_key（否则会指出该 q_key 现属哪个 id）。`init_data.py` 只持 id-map，对不在 id-map 的 retired 条目只能按 `max(id-map old_id) + 不在 id-map 的 retired 条目数` 做宽松上界，不校验历史空洞；严格 max+1/空洞校验以本预检为准，**发布前必做**。**不得在重建或拷贝后用新库替代旧库跑预检**：新库中 `old_id` 的 q_key 已等于 `new_q_key`，首次生效的 remap 会被判定为已生效，且跨篇检查失效。
+   校验：旧库仍存在的 `old_id`，未生效条目的 `old_q_key` 必须与旧库一致（已生效条目按“旧库 q_key 已等于 `new_q_key`”幂等通过；若旧题内容后来作为新题重新入库，保留条目会与现役归属冲突而报错，此时应移除或更新条目）；`new_q_key` 在新题库唯一命中且不是旧库其他题的 q_key；旧 q_key 仍在新题库时不能 remap / retired；remap 不跨篇（`title` + `author` 一致）。旧库已不存在的 retired `old_id` 无法核验其历史 `old_q_key`，只能依赖历史上界（`max(questions.id)` 与 `sqlite_sequence.seq` 较大值）要求 `old_id` 不超过上界，并检查 `old_q_key` 不得是旧库现役题目的 q_key（否则会指出该 q_key 现属哪个 id）。`init_data.py` 只持 id-map，对不在 id-map 的 retired 条目只能按 `max(id-map old_id) + 不在 id-map 的 retired 条目数` 做宽松上界，不校验历史空洞；上界与现役归属校验以本预检为准，**发布前必做**。**不得在重建或拷贝后用新库替代旧库跑预检**：新库中 `old_id` 的 q_key 已等于 `new_q_key`，首次生效的 remap 会被判定为已生效，且跨篇检查失效。
 3. 重建时带 `--semantic-map`：
 
    ```bash
@@ -118,12 +118,12 @@ git add flutter_app/assets/data/classical.db flutter_app/assets/data/db_version.
 ### 效果与限制
 
 - `new_q_key` 对应新题沿用 `old_id`：用户库 `quiz_attempts` / `review_items` 的 `question_id` 不变，自动指向新题；旧作答视为已答（不重复出题），旧错题按原复习进度继续进入复习队列。remap 必须先通过旧库预检保证同篇（`title` + `author` 一致）；直接运行 `init_data.py` 不校验同篇，否则旧 `review_items.text_id` 按篇分组/过滤会失配。同篇与 `text_id` 分组的共同前提是文章集/顺序不变：`classical_text` 按文件枚举顺序插入、`text_id` 无映射，增删文章或换环境重建可能使 `text_id` 整体移位。
-- `retired` 条目不分配新题；旧 `old_id` 计入尾部追加下界，不会被后续新题复用。用户库行不删除：`review_items` 悬空条目被复习列表/到期数/错题总数过滤隐藏；`quiz_attempts` 保留，文章“已答”计数仍可能统计该记录，文章“错题数”仍可能计入其 `review_items`（摘要的 wrong 通道不过滤悬空），这是当前 App 的已知口径。已退休高 id 依赖旧库 `sqlite_sequence` 保留历史高水位（`init_data.py` 重建会写入）；旧库历史空洞且 `old_q_key` 从未在旧库出现时无法识别，按历史上界放行。
+- `retired` 条目不分配新题；旧 `old_id` 计入尾部追加下界，不会被后续新题复用。用户库行不删除：`review_items` 悬空条目被复习列表/到期数/错题总数与文章“错题数”过滤隐藏；`quiz_attempts` 保留，文章“已答”计数仍可能统计该记录，这是当前 App 的已知口径。已退休高 id 依赖旧库 `sqlite_sequence` 保留历史高水位（`init_data.py` 重建会写入）；旧库历史空洞且 `old_q_key` 从未在旧库出现时无法识别，按历史上界放行。
 - 映射条目发布后保留：再次重建时已生效条目按幂等跳过；保留 `retired` 条目可维持旧 id 不复用下界。有登记条目时必须同时提供 JSON 对象形态的 `--id-map`（`[]`/`null` 等非对象报错）；已生效 remap 在后续重建由自动 id-map 认领，首次生效的 remap 若旧 q_key 仍在新题库会被拒绝。
 
 ## 新增文章
 
-1. 新增文章后必跑 `python3 scripts/subset_fonts.py`（需 `fonttools`；字体原文件来自 `fonts-v1` Release tag，勿删）。
+1. 新增文章后必跑 `python3 scripts/subset_fonts.py`（需 `fonttools`；字体原文件来自 `fonts-v1` Release tag，勿删）。字体缓存默认 `~/.cache/chinese-classical-fonts`，可用 `--cache-dir` 或环境变量 `CCRS_FONT_CACHE` 指定；`HOME` 未设置/为空或缓存目录不可写时回退系统临时目录。
 2. 如需随文答题，先 `python3 scripts/project/generate_questions.py --json`，再跑 `init_data.py`。
 3. 题库重建必须按上面的顺序先导出旧库 id 映射，避免老用户复习数据漂移。
 4. 题干、答案等 q_key 输入字段即使只做引号/空白等外观性编辑，也会改变题目身份；不要直接改文案了事：先按题库重建流程导出旧映射，改题时在 `question_semantic_map.json` 登记并随内容库一起发布新版本。
@@ -145,7 +145,7 @@ bash scripts/project/publish_data.sh
 
 约束：
 
-- 数据管线改动由 CI `repro-check.yml` 串行把关：题库可复现性检查后运行数据管线事务测试（`tests/python/test_init_data_transaction.py`，覆盖建库事务/回滚/外键闸门），失败会阻断该 workflow。
+- 数据管线改动由 CI `repro-check.yml` 串行把关：题库可复现性检查后运行数据管线测试（`tests/python/test_init_data_transaction.py` 覆盖建库事务/回滚/外键闸门；`test_pipeline_hygiene.py` 覆盖归一化、划线原句提取与失败语义；`test_question_semantic_map.py` 覆盖 C′ 映射校验与迁移/退休流程），失败会阻断该 workflow。
 - 数据变更须先 commit，工作树除 `db_version.txt` 外必须干净，否则脚本拒绝。
 - 客户端启动时自动检查并同步新数据包，无需发布 App 新版本。
 
@@ -153,7 +153,8 @@ bash scripts/project/publish_data.sh
 
 - 版本号唯一源：`flutter_app/pubspec.yaml`。
 - 格式 `major.minor.patch`，Git tag 加 `v` 前缀。
-- 发版入口：`bash scripts/project/bump_version.sh X.Y.Z`（自动同步版本号、CHANGELOG 与 `flutter_app/assets/data/announcement.md` 的 id/版本改动）。
+- 发版入口：`bash scripts/project/bump_version.sh X.Y.Z`（自动同步版本号、CHANGELOG 与 `flutter_app/assets/data/announcement.md` 的 id/版本改动）；脚本用临时文件替换写盘，Linux/macOS 通用，不依赖 GNU `sed -i`。
+- 公告 `id` 规则为 `v{version}`；存量旧式 `vX.Y.Z-1` 不回改，下次公告同步时替换为 `v{version}`。
 - 公告作者的话维护在 `flutter_app/assets/data/announcement.md`；发版脚本只自动同步“版本改动”段，作者的话需维护者手动更新。若整理 CHANGELOG 后需要重新同步，先执行 `bash scripts/project/sync_announcement.sh X.Y.Z --dry-run` 检查 unified diff，确认后再去掉 `--dry-run` 正式写入。
 - 公告同步脚本的保护测试：`python3 tests/python/test_sync_announcement.py`（验证作者的话不被覆盖、dry-run 不写盘、失败不改文件）。
 - 数据独立发布用 `publish_data.sh`（tag `data-*` 预发布 + gz），**先于 App 发布**。
@@ -168,12 +169,12 @@ bash scripts/project/publish_data.sh
    - 自动把最新 CHANGELOG 的 Added / Changed / Fixed 同步到 `flutter_app/assets/data/announcement.md` 的“版本改动”，并更新 front matter `id`
 3. 人工检查/整理 CHANGELOG 的发布描述；若改动过 CHANGELOG 文案，先跑 `bash scripts/project/sync_announcement.sh X.Y.Z --dry-run` 核对 diff，再重跑 `bash scripts/project/sync_announcement.sh X.Y.Z`。
    - 注意公告“版本改动”按 `### Added|Changed|Fixed` 下的 `- ` 条目逐条抓取，**引用块（`>`）不会进公告**；条目写太长会原样显示在 App 内公告里，压到一两句为宜。
-4. **改完版本号要重新 configure**：根 `CMakeLists.txt` 与 `flutter_app/android/app/CMakeLists.txt` 都在 CMake configure 期读 `pubspec.yaml`，而 CMake / Gradle `.cxx` 并不把 pubspec 当依赖。只跑增量构建会得到**内嵌旧版本号**的原生库（表现为启动横幅 `===== vX.Y.Z 启动 =====` 与 APK 版本不一致）。本地构建/验收前执行：
+4. **改完版本号要重新 configure**：根 `CMakeLists.txt` 把 `flutter_app/pubspec.yaml` 登记为配置依赖，桌面端增量构建会自动重新 configure；`flutter_app/android/app/CMakeLists.txt` 由 Gradle 在 `.cxx` 中配置且未登记该依赖，Android 构建前仍需清理 `.cxx`。改完版本号后本地构建/验收前执行：
 
    ```bash
-   rm -rf build flutter_app/android/app/.cxx   # 或至少重跑 cmake -B build
-   cmake -B build && cmake --build build -j$(nproc) --target chinese_core
-   strings build/libchinese_core.so | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'   # 应等于新版本号
+   rm -rf flutter_app/android/app/.cxx
+   cmake --build build -j$(nproc) --target chinese_core
+   strings build/libchinese_core.so | grep -x 'X.Y.Z'   # 应输出新版本号；库内另含 SQLite 版本串
    ```
 
    CI 从干净环境构建，不受此影响（纯本地陷阱）。
