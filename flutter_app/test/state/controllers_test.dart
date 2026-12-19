@@ -69,8 +69,7 @@ class _FakeTextRepository implements TextRepository {
 
 /// 远程同步器替身：记录调用顺序并控制下载结果，不触网、不写库。
 class _FakeRemoteDbSync extends RemoteDbSync {
-  _FakeRemoteDbSync(SharedPreferences prefs, String dbDirPath)
-      : super(prefs, dbDirPath);
+  _FakeRemoteDbSync(super.prefs, super.dbDirPath);
 
   String? downloadResult;
   String? commitVersionError;
