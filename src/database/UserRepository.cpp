@@ -12,6 +12,37 @@ using dbschema::tableColumns;
 using dbschema::tableExists;
 using dbschema::tableSql;
 
+namespace {
+
+// 用户库写事务 RAII：BEGIN IMMEDIATE 失败即不可用；未提交析构自动 ROLLBACK，
+// 提前 return / 异常 / COMMIT 失败都不会把事务悬空在连接上。
+class UserTransaction {
+public:
+    explicit UserTransaction(DatabaseManager* dbManager)
+        : db_(dbManager), active_(db_ != nullptr && db_->executeSQL("BEGIN IMMEDIATE")) {}
+    ~UserTransaction()
+    {
+        if (active_) db_->executeSQL("ROLLBACK");
+    }
+    UserTransaction(const UserTransaction&) = delete;
+    UserTransaction& operator=(const UserTransaction&) = delete;
+
+    bool ok() const { return active_; }
+    bool commit()
+    {
+        if (!active_) return false;
+        if (!db_->executeSQL("COMMIT")) return false;
+        active_ = false;
+        return true;
+    }
+
+private:
+    DatabaseManager* db_;
+    bool active_;
+};
+
+}  // namespace
+
 UserRepository::UserRepository(DatabaseManager* dbManager) : db(dbManager) {}
 
 bool UserRepository::initTable() {
@@ -250,7 +281,7 @@ bool UserRepository::getUser(User& user, int userId) {
         return false;
     }
 
-    // 与旧回调语义一致：只覆盖非 NULL 列，NULL 列保留调用方传入的 User 状态。
+    // 非 NULL 列覆盖；NULL 列保留调用方传入的 User 状态。
     const Row& row = rows[0];
     for (int i = 0; i < kNumDims; ++i) {
         const std::string suffix = std::to_string(i + 1);
@@ -377,7 +408,7 @@ std::vector<ProfileInfo> UserRepository::listProfiles() {
     for (const Row& row : rows) {
         ProfileInfo p;
         p.id = static_cast<int>(row.integer("id"));
-        p.name = row.text("name");  // NULL 列取空串，与旧回调的 if (name) 行为一致
+        p.name = row.text("name");  // NULL 列取空串
         p.deleted = static_cast<int>(row.integer("deleted"));
         p.createdAt = row.integer("created_at");
         p.lastUsedAt = row.integer("last_used_at");
@@ -390,11 +421,9 @@ bool UserRepository::createProfile(const std::string& name, int& outId) {
     if (!db || !db->getConnection()) return false;
     sqlite3* c = db->getConnection();
 
-    // TODO(维护者): 裸 sqlite3_exec 事务控制，err 可能为 nullptr；改用 SqlTransaction 后消除。
-    char* err = nullptr;
-    if (sqlite3_exec(c, "BEGIN IMMEDIATE", nullptr, nullptr, &err) != SQLITE_OK) {
-        LOG_ERROR("createProfile BEGIN 失败: {}", err ? err : "?");
-        sqlite3_free(err);
+    UserTransaction tx(db);
+    if (!tx.ok()) {
+        LOG_ERROR("createProfile BEGIN 失败: {}", db->getLastError());
         return false;
     }
 
@@ -433,12 +462,7 @@ bool UserRepository::createProfile(const std::string& name, int& outId) {
         }
     }
 
-    if (ok) {
-        ok = sqlite3_exec(c, "COMMIT", nullptr, nullptr, &err) == SQLITE_OK;
-    } else {
-        sqlite3_exec(c, "ROLLBACK", nullptr, nullptr, nullptr);
-    }
-    sqlite3_free(err);
+    if (ok) ok = tx.commit();
     return ok;
 }
 
@@ -500,10 +524,9 @@ bool deleteUserDataRows(sqlite3* c, int userId)
 bool UserRepository::deleteProfile(int userId) {
     if (!db || !db->getConnection()) return false;
     sqlite3* c = db->getConnection();
-    char* err = nullptr;
-    if (sqlite3_exec(c, "BEGIN IMMEDIATE", nullptr, nullptr, &err) != SQLITE_OK) {
-        LOG_ERROR("deleteProfile BEGIN 失败: {}", err ? err : "?");
-        sqlite3_free(err);
+    UserTransaction tx(db);
+    if (!tx.ok()) {
+        LOG_ERROR("deleteProfile BEGIN 失败: {}", db->getLastError());
         return false;
     }
 
@@ -534,12 +557,7 @@ bool UserRepository::deleteProfile(int userId) {
         }
     }
 
-    if (ok) {
-        ok = sqlite3_exec(c, "COMMIT", nullptr, nullptr, &err) == SQLITE_OK;
-    } else {
-        sqlite3_exec(c, "ROLLBACK", nullptr, nullptr, nullptr);
-    }
-    sqlite3_free(err);
+    if (ok) ok = tx.commit();
     return ok;
 }
 
@@ -561,10 +579,9 @@ bool UserRepository::purgeDeletedProfiles() {
     }
     if (ids.empty()) return true;
 
-    char* err = nullptr;
-    if (sqlite3_exec(c, "BEGIN IMMEDIATE", nullptr, nullptr, &err) != SQLITE_OK) {
-        LOG_ERROR("purgeDeletedProfiles BEGIN 失败: {}", err ? err : "?");
-        sqlite3_free(err);
+    UserTransaction tx(db);
+    if (!tx.ok()) {
+        LOG_ERROR("purgeDeletedProfiles BEGIN 失败: {}", db->getLastError());
         return false;
     }
 
@@ -589,12 +606,7 @@ bool UserRepository::purgeDeletedProfiles() {
         if (!ok) break;
     }
 
-    if (ok) {
-        ok = sqlite3_exec(c, "COMMIT", nullptr, nullptr, &err) == SQLITE_OK;
-    } else {
-        sqlite3_exec(c, "ROLLBACK", nullptr, nullptr, nullptr);
-    }
-    sqlite3_free(err);
+    if (ok) ok = tx.commit();
     return ok;
 }
 
@@ -652,10 +664,9 @@ bool UserRepository::createProfileInherit(const std::string& name, int sourceId,
     if (!db || !db->getConnection()) return false;
     sqlite3* c = db->getConnection();
 
-    char* err = nullptr;
-    if (sqlite3_exec(c, "BEGIN IMMEDIATE", nullptr, nullptr, &err) != SQLITE_OK) {
-        LOG_ERROR("createProfileInherit BEGIN 失败: {}", err ? err : "?");
-        sqlite3_free(err);
+    UserTransaction tx(db);
+    if (!tx.ok()) {
+        LOG_ERROR("createProfileInherit BEGIN 失败: {}", db->getLastError());
         return false;
     }
 
@@ -780,20 +791,15 @@ bool UserRepository::createProfileInherit(const std::string& name, int sourceId,
 
     // 自增序列对齐（profiles 已由 AUTOINCREMENT 自动维护，其余显式插入后保险对齐）
     if (ok) {
-        // 表名来自硬编码白名单，可安全拼接；序列行不存在时 exec 失败属正常。
+        // 表名来自硬编码白名单，可安全拼接；序列行不存在时 UPDATE 无可改行，失败忽略。
         for (const char* seqTable : {"reading_history", "learning_increments", "quiz_attempts", "profiles"}) {
             const std::string upd = "UPDATE sqlite_sequence SET seq = "
                 "(SELECT COALESCE(MAX(id),0) FROM " + std::string(seqTable) + ") "
                 "WHERE name='" + std::string(seqTable) + "'";
-            sqlite3_exec(c, upd.c_str(), nullptr, nullptr, nullptr);  // 失败忽略（无序列条目正常）
+            db->executeSQL(upd);  // 失败忽略（无序列条目正常）
         }
     }
 
-    if (ok) {
-        ok = sqlite3_exec(c, "COMMIT", nullptr, nullptr, &err) == SQLITE_OK;
-    } else {
-        sqlite3_exec(c, "ROLLBACK", nullptr, nullptr, nullptr);
-    }
-    sqlite3_free(err);
+    if (ok) ok = tx.commit();
     return ok;
 }

@@ -70,7 +70,7 @@ extern "C" CHINESE_CORE_EXPORT int text_get_detail(int id, TextDetail* out)
 // ─── annotations ──────────────────────────────────────────────────────────────
 
 // 单列文本回填：查库（TextRepository）→ 截断 → 写定长缓冲。
-// 无该行 → BRIDGE_ERR_TEXT；NULL/空串 → 空串 + BRIDGE_OK（与原实现一致）。
+// 无该行 → BRIDGE_ERR_TEXT；NULL/空串 → 空串 + BRIDGE_OK。
 static int copyTextColumn(int id, char* out, int max_len, const std::string& value,
                           const char* label)
 {

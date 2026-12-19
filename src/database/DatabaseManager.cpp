@@ -118,7 +118,7 @@ bool DatabaseManager::executeSQL(const std::string& sql) {
     if (!stmt.ok()) return false;
     int rc = SQLITE_DONE;
     while ((rc = stmt.step()) == SQLITE_ROW) {
-        // 兼容返回行的语句（旧 sqlite3_exec 语义）：忽略行内容，执行到 DONE。
+        // 返回行的语句：忽略行内容，执行到 DONE。
     }
     if (rc != SQLITE_DONE) {
         lastError = stmt.error().empty() ? sqlite3_errmsg(db) : stmt.error();

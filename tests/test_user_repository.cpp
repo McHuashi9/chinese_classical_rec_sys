@@ -75,7 +75,7 @@ TEST_CASE("UserRepository::getUser：全列映射、NULL 列保持调用方值�
     }
 
     SECTION("NULL 列保持调用方传入值；非 NULL 列覆盖") {
-        // 旧回调只在 argv[i] != nullptr 时赋值：NULL 列必须保持调用方原值
+        // NULL 列必须保持调用方传入值，不能被默认值覆盖
         REQUIRE(db.executeSQL(
             "INSERT INTO user (id, d1_ability, d1_base_ability, eta, d2_quiz_count, "
             "last_read_time) VALUES (3, NULL, NULL, NULL, NULL, NULL);"));

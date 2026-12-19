@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "database/Statement.h"
 #include "utils/Logger.h"
 
 // 数据库结构内省工具：表存在性 / 建表语句 / 列名集合 / 共列复制。
@@ -112,11 +113,13 @@ inline bool copyCommonColumns(sqlite3* db, const std::string& from, const std::s
     for (size_t i = 0; i < cols.size(); i++) sql += (i ? ", " : "") + quoteIdentifier(cols[i]);
     sql += " FROM " + fromQ + ";";
 
-    char* err = nullptr;
-    const int rc = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &err);
-    if (rc != SQLITE_OK) {
-        LOG_ERROR("dbschema: 列复制失败 {} -> {}: {}", from, to, err ? err : "?");
-        sqlite3_free(err);
+    Statement stmt(db, sql);
+    if (!stmt.ok()) {
+        LOG_ERROR("dbschema: 列复制失败 {} -> {}: {}", from, to, stmt.error());
+        return false;
+    }
+    if (stmt.step() != SQLITE_DONE) {
+        LOG_ERROR("dbschema: 列复制执行失败 {} -> {}: {}", from, to, stmt.error());
         return false;
     }
     return true;
