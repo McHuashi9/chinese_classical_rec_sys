@@ -3,10 +3,10 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
 import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
+import 'package:chinese_classical_rec_sys/bridge/native_utf8.dart';
 import 'package:chinese_classical_rec_sys/models/user_profile.dart';
 
 import 'ffi_call.dart';
-import 'native_utf8.dart';
 
 /// 档案名字节上限（C 侧 name[64]，保留 1 字节 NUL；约 21 个汉字）
 const int maxProfileNameBytes = 63;

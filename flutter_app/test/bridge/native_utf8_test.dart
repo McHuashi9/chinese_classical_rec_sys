@@ -3,7 +3,7 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
+import 'package:chinese_classical_rec_sys/bridge/native_utf8.dart';
 
 void main() {
   group('withNativeUtf8', () {

@@ -8,7 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
-import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
+import 'package:chinese_classical_rec_sys/bridge/native_utf8.dart';
 import 'package:chinese_classical_rec_sys/pages/settings/about_section.dart';
 import 'package:chinese_classical_rec_sys/pages/settings/platform.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';

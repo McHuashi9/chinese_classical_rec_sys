@@ -1,7 +1,7 @@
 import 'dart:ffi';
 import 'package:ffi/ffi.dart';
-import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
 import 'c_types.dart';
+import 'native_utf8.dart';
 
 /// Dart FFI 函数表 — 绑定 libchinese_core.so 的所有 C 函数
 final class NativeBridge {

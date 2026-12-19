@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
-import 'package:chinese_classical_rec_sys/engine/native_utf8.dart';
+import 'package:chinese_classical_rec_sys/bridge/native_utf8.dart';
 import 'package:chinese_classical_rec_sys/engine/update_checker.dart';
 import 'package:chinese_classical_rec_sys/models/version.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
