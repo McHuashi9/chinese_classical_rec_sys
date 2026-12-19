@@ -458,7 +458,7 @@ class _ReadHubPageState extends State<ReadHubPage>
       onPrevPage: readingCtrl.prevPage,
       onComplete: _completeReading,
       onAbandon: _confirmAbandon,
-      onExit: _exitReading,
+      onExit: _confirmAbandon,
     ),
       onStartQuiz: _hasReadingQuiz ? _startQuizFromReading : null);
   }
@@ -639,8 +639,9 @@ class _ReadHubPageState extends State<ReadHubPage>
     );
   }
 
-  /// 放弃阅读的统一收尾入口：未记录阅读时先暂停计时并确认，再按用户选择
-  /// 结算/丢弃会话或恢复计时；已记录/非阅读态直接结束会话。
+  /// 放弃/返回阅读的统一收尾入口：未记录阅读（未达阈值或效应未应用）时先暂停
+  /// 计时并确认，再按用户选择结算/丢弃会话或恢复计时；已记录或非阅读态直接
+  /// 结算并丢弃会话。
   Future<void> _confirmAbandon() async {
     final readingCtrl = context.read<ReadingController>();
     final coord = context.read<AppCoordinator>();
@@ -661,11 +662,6 @@ class _ReadHubPageState extends State<ReadHubPage>
       );
     }
     coord.settleReadingAfterDiscardChoice(discard: discard);
-  }
-
-  void _exitReading() {
-    final coord = context.read<AppCoordinator>();
-    coord.finishReadingSession();
   }
 }
 
