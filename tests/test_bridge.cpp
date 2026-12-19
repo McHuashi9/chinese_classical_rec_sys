@@ -76,6 +76,7 @@ extern "C" {
     void db_close();
     int user_export(const char* dest_path);
     int db_get_schema_versions(int* user_version, int* content_version);
+    int db_replace(const char* new_db_path, const char* cur_db_path);
     int user_load(UserData* out);
     int user_save(const UserData* in);
     int user_init_default();
@@ -1013,6 +1014,60 @@ TEST_CASE("bridge - text_get_annotations 完整链路", "[bridge][smoke]") {
     // 参数校验
     REQUIRE(text_get_annotations(1, nullptr, 64) == BRIDGE_ERR_GENERIC);
     REQUIRE(text_get_annotations(1, buf, 0) == BRIDGE_ERR_GENERIC);
+
+    db_close();
+}
+
+TEST_CASE("bridge - 内容库删题后悬空错题被复习队列隐藏（双库悬空过滤）", "[bridge][smoke]") {
+    db_close();
+    const auto [work, userPath] = quizWorkDb("quiz_dangling_retired");
+    REQUIRE(db_open(work.c_str(), userPath.c_str()) == BRIDGE_OK);
+    initDefaultProfile();
+
+    UserData user;
+    REQUIRE(user_load(&user) == BRIDGE_OK);
+    QuestionData qs[1];
+    REQUIRE(question_get_by_text(1, qs, 1, nullptr) == 1);
+    const int qid = qs[0].id;
+    const int ansIdx = quizAnswerIndex(work, qid);
+    REQUIRE(ansIdx >= 0);
+    const int wrongChoice = (ansIdx + 1) % 4;
+    const int64_t past = static_cast<int64_t>(time(nullptr)) - 4LL * 24 * 3600;
+    UserData out;
+    int correct = -1;
+    REQUIRE(tracker_apply_quiz(&user, qid, wrongChoice, past, &out, &correct, 0) == BRIDGE_OK);
+    REQUIRE(correct == 0);
+
+    // 入队且已到期：列表/到期数/总数都能看到该错题
+    ReviewItemData items[8];
+    REQUIRE(quiz_get_review_items(0, items, 8) == 1);
+    REQUIRE(items[0].question_id == qid);
+    REQUIRE(quiz_get_due_review_count(0) == 1);
+    REQUIRE(quiz_get_review_count(0) == 1);
+
+    // 新内容库：删掉该题（其余表结构与 6 个初始化 q_key 不变）
+    const std::string newContent =
+        test_helpers::workDir("quiz_dangling_retired") + "/new_classical.db";
+    {
+        std::error_code ec;
+        fs::remove(newContent, ec);
+        fs::copy_file(work, newContent, fs::copy_options::overwrite_existing);
+        DatabaseManager db;
+        REQUIRE(db.open(newContent));
+        REQUIRE(db.executeSQL("DELETE FROM questions WHERE id = ?;",
+                               std::vector<SqlParam>{qid}));
+        db.close();
+    }
+    REQUIRE(db_replace(newContent.c_str(), work.c_str()) == BRIDGE_OK);
+
+    // 悬空条目（content.questions 已无 qid）被列表/到期数/总数统一过滤
+    REQUIRE(quiz_get_review_items(0, items, 8) == 0);
+    REQUIRE(quiz_get_due_review_count(0) == 0);
+    REQUIRE(quiz_get_review_count(0) == 0);
+    // 内容库确实已删该题：按 id 取题通道也取不到
+    const int ids[1] = {qid};
+    QuestionData rq[1];
+    REQUIRE(quiz_get_questions_by_ids(ids, 1, rq, 1) == 0);
 
     db_close();
 }

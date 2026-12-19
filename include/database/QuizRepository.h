@@ -18,7 +18,7 @@
 const std::vector<std::string>& initQKeys();
 
 /**
- * @brief questions 表查询状态：区分“表缺失（优雅降级）”与“真实错误”
+ * @brief questions 表查询状态：区分“表缺失（未限定解析范围内无表，优雅降级）”与“真实错误”
  */
 enum class QuizStatus { Ok, MissingTable, Error };
 
@@ -79,7 +79,9 @@ public:
      * @brief 取未答题池：COUNT 总数 → 排除已答（含复习记录）→ 固定种子洗牌 → 截断 maxCount
      *
      * 契约（与原 question_get_by_text 一致）：
-     * - 表缺失 → status = MissingTable（桥层按“无题”优雅降级，返回 0）
+     * - 未限定解析范围（main/temp/各 ATTACH 库）均无 questions 表 → status = MissingTable
+     *   （桥层按“无题”优雅降级，返回 0）
+     * - 表存在但查询失败 → status = Error
      * - total == 0 → status = Ok 且 rows 为空（该篇无题）
      * - total > 0 且 rows 为空 → 全答完（answered_all = 1）
      */
@@ -100,7 +102,12 @@ public:
      */
     QuizQuestions getInitQuestions(int maxCount);
 
-    /** @brief 单题信息（q_key/text_id/answer_index/dims） */
+    /**
+     * @brief 单题信息（q_key/text_id/answer_index/dims）
+     *
+     * questions 表在未限定解析范围（main/temp/各 ATTACH 库）均缺失 → status=MissingTable；
+     * 表存在但查询失败 → status=Error；查询成功无该 id → status=Ok 且 found=false。
+     */
     QuizQuestionInfo getQuestionInfo(int questionId);
 
     /** @brief 写作答流水（isInit=1 用于强制初始化题；is_review/is_init 显式写入） */
@@ -116,7 +123,11 @@ public:
     bool attemptSummary(int userId, int textId, AttemptSummary& out);
 
 private:
-    /** questions 表是否存在（手动替换的旧库/损坏资产 → 优雅降级判据） */
+    /**
+     * questions 表是否可被未限定 SQL 解析到（main / temp / 各 ATTACH 库，含 content）
+     *
+     * 用于区分“表缺失（手动替换的旧库/损坏资产 → 优雅降级）”与“表存在但查询失败（真实错误）”。
+     */
     bool questionsTableExists() const;
 
     DatabaseManager* db;

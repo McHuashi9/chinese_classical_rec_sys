@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <random>
 
-using dbschema::tableExists;
+using dbschema::tableExistsInAnySchema;
 
 namespace {
 
@@ -38,7 +38,7 @@ QuizRepository::QuizRepository(DatabaseManager* dbManager) : db(dbManager) {}
 
 bool QuizRepository::questionsTableExists() const
 {
-    return db && db->getConnection() && tableExists(db->getConnection(), "questions");
+    return db && db->getConnection() && tableExistsInAnySchema(db->getConnection(), "questions");
 }
 
 QuizQuestionPool QuizRepository::getUnansweredByText(int userId, int textId, int maxCount)

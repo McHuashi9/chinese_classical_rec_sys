@@ -4,12 +4,24 @@
 
 #include "database/DatabaseManager.h"
 #include "database/ReviewRepository.h"
+#include "database/schema_introspect.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
 namespace {
+
+namespace fs = std::filesystem;
+
+std::string workDir(const std::string& tag)
+{
+    const std::string dir = std::string(TEST_DB_PATH) + "." + tag + ".dir";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir;
+}
 
 void createReviewTable(DatabaseManager& db)
 {
@@ -314,8 +326,95 @@ TEST_CASE("ReviewRepository：悬空过滤开关与 questions 表存在性", "[r
         REQUIRE(out[0].questionId == 99);
     }
 
-    SECTION("questions 表不存在时悬空过滤不生效（默认开启）") {
+    SECTION("main 与 ATTACH 均无 questions 表时悬空过滤不生效（默认开启）") {
         REQUIRE(db.executeSQL("DROP TABLE questions;"));
+        std::vector<ReviewItem> out;
+        REQUIRE(repo.listDue(1, 0, 1000, 10, out));
+        REQUIRE(out.size() == 3);
+        int count = -1;
+        REQUIRE(repo.dueCount(1, 0, 1000, count));
+        REQUIRE(count == 3);
+        REQUIRE(repo.totalCount(1, 0, count));
+        REQUIRE(count == 3);
+    }
+}
+
+TEST_CASE("ReviewRepository：双库（main review_items + ATTACH content questions）悬空过滤",
+          "[repository][review]") {
+    // 模拟运行时布局：user.db 为主库（main 只有 review_items），
+    // classical.db 以别名 content 挂载（questions 只在 content）
+    const std::string dir = workDir("review_dual_db");
+    const std::string mainPath = dir + "/user.db";
+    const std::string contentPath = dir + "/content.db";
+    std::error_code ec;
+    fs::remove(mainPath, ec);
+    fs::remove(contentPath, ec);
+    {
+        DatabaseManager content;
+        REQUIRE(content.open(contentPath));
+        REQUIRE(content.executeSQL("CREATE TABLE questions (id INTEGER PRIMARY KEY);"));
+        REQUIRE(content.executeSQL("INSERT INTO questions (id) VALUES (10), (20);"));
+    }
+
+    DatabaseManager db;
+    REQUIRE(db.open(mainPath));
+    createReviewTable(db);
+    insertItem(db, 1, 10, 1, 0, 1, 100);  // 有效题
+    insertItem(db, 1, 20, 2, 0, 1, 200);  // 有效题
+    insertItem(db, 1, 99, 3, 0, 1, 300);  // 悬空：content.questions 无 id=99
+    insertItem(db, 2, 99, 3, 0, 1, 50);
+
+    // 挂载前：任何 schema 都无 questions 表；挂载后只有 content 有（main 仍无）
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "questions"));
+    REQUIRE(db.attachDatabase("content", contentPath));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "questions"));
+    REQUIRE(dbschema::tableExistsInAnySchema(db.getConnection(), "questions"));
+    std::vector<Row> rows;
+    REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM questions;", rows));
+    REQUIRE(rows[0].integer("n") == 2);  // 未限定 SELECT 确实解析到 content
+
+    ReviewRepository repo(&db);
+    REQUIRE(repo.danglingFilter());  // 默认开启
+
+    SECTION("默认开启：questions 在 content 时悬空过滤生效") {
+        std::vector<ReviewItem> out;
+        REQUIRE(repo.listDue(1, 0, 1000, 10, out));
+        REQUIRE(out.size() == 2);
+        REQUIRE(out[0].questionId == 10);
+        REQUIRE(out[1].questionId == 20);
+        int count = -1;
+        REQUIRE(repo.dueCount(1, 0, 1000, count));
+        REQUIRE(count == 2);
+        REQUIRE(repo.totalCount(1, 0, count));
+        REQUIRE(count == 2);
+        REQUIRE(repo.listDue(2, 0, 1000, 10, out));
+        REQUIRE(out.empty());
+        REQUIRE(repo.totalCount(2, 0, count));
+        REQUIRE(count == 0);
+        // 现役计数（wrong 通道）不套悬空过滤
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 1);
+    }
+
+    SECTION("关闭开关：原始队列含悬空条目") {
+        repo.setDanglingFilter(false);
+        std::vector<ReviewItem> out;
+        REQUIRE(repo.listDue(1, 0, 1000, 10, out));
+        REQUIRE(out.size() == 3);
+        REQUIRE(out[2].questionId == 99);
+        int count = -1;
+        REQUIRE(repo.dueCount(1, 0, 1000, count));
+        REQUIRE(count == 3);
+        REQUIRE(repo.totalCount(1, 0, count));
+        REQUIRE(count == 3);
+        REQUIRE(repo.listDue(2, 0, 1000, 10, out));
+        REQUIRE(out.size() == 1);
+        REQUIRE(out[0].questionId == 99);
+    }
+
+    SECTION("卸载 content 后 questions 不可解析：过滤退化为不生效") {
+        REQUIRE(db.detachDatabase("content"));
+        REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "questions"));
         std::vector<ReviewItem> out;
         REQUIRE(repo.listDue(1, 0, 1000, 10, out));
         REQUIRE(out.size() == 3);

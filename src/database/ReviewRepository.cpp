@@ -5,7 +5,7 @@
 
 #include <string>
 
-using dbschema::tableExists;
+using dbschema::tableExistsInAnySchema;
 
 namespace {
 
@@ -22,7 +22,7 @@ ReviewRepository::ReviewRepository(DatabaseManager* dbManager) : db(dbManager) {
 
 bool ReviewRepository::questionsTableExists() const
 {
-    return db && db->getConnection() && tableExists(db->getConnection(), "questions");
+    return db && db->getConnection() && tableExistsInAnySchema(db->getConnection(), "questions");
 }
 
 std::string ReviewRepository::danglingSuffix() const

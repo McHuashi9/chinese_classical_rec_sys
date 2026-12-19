@@ -536,3 +536,56 @@ TEST_CASE("SQL 标识符与 schema 别名白名单", "[statement][database]") {
     REQUIRE(rows[0].text("name") == "甲");
     REQUIRE(rows[0].isNull("extra"));
 }
+
+TEST_CASE("dbschema::tableExistsInAnySchema：跨 main/temp/ATTACH 判断表存在",
+          "[statement][database]") {
+    const std::string dir = workDir("statement_any_schema");
+    const std::string extPath = dir + "/ext.db";
+    std::error_code ec;
+    fs::remove(extPath, ec);
+    {
+        DatabaseManager ext;
+        REQUIRE(ext.open(extPath));
+        REQUIRE(ext.executeSQL("CREATE TABLE questions (id INTEGER PRIMARY KEY);"));
+        REQUIRE(ext.executeSQL("CREATE TABLE remote_only (id INTEGER);"));
+    }
+
+    DatabaseManager db;
+    REQUIRE(db.open(":memory:"));
+    REQUIRE(db.executeSQL("CREATE TABLE local_only (id INTEGER);"));
+    REQUIRE(db.executeSQL("CREATE TABLE temp.temp_only (id INTEGER);"));
+
+    // 主库语义不变：tableExists 只看 main，不看 temp/ATTACH
+    REQUIRE(dbschema::tableExists(db.getConnection(), "local_only"));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "temp_only"));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "remote_only"));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "questions"));
+
+    // 未限定 SQL 可解析到的范围：main / temp / ATTACH 都算存在
+    REQUIRE(dbschema::tableExistsInAnySchema(db.getConnection(), "local_only"));
+    REQUIRE(dbschema::tableExistsInAnySchema(db.getConnection(), "temp_only"));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "remote_only"));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "questions"));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "no_such"));
+
+    // 挂载后：main 仍无 questions，但未限定查询可解析到 content.questions
+    REQUIRE(db.attachDatabase("content", extPath));
+    REQUIRE_FALSE(dbschema::tableExists(db.getConnection(), "questions"));
+    REQUIRE(dbschema::tableExistsInAnySchema(db.getConnection(), "questions"));
+    REQUIRE(dbschema::tableExistsInAnySchema(db.getConnection(), "remote_only"));
+    std::vector<Row> rows;
+    REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM questions;", rows));
+    REQUIRE(rows.size() == 1);
+    REQUIRE(rows[0].integer("n") == 0);
+    REQUIRE(db.queryRows("SELECT COUNT(*) AS n FROM remote_only;", rows));
+    REQUIRE(rows[0].integer("n") == 0);
+
+    // 卸载后不可解析：两个判断都回到 false
+    REQUIRE(db.detachDatabase("content"));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "questions"));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), "remote_only"));
+
+    // 边界：非法表名 / 空连接
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(db.getConnection(), ""));
+    REQUIRE_FALSE(dbschema::tableExistsInAnySchema(nullptr, "questions"));
+}

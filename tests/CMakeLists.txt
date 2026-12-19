@@ -23,6 +23,7 @@ set(TEST_SOURCES
     test_text_repository.cpp
     test_reading_history_repository.cpp
     test_review_repository.cpp
+    test_quiz_repository.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_shared.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_lifecycle.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_user.cpp

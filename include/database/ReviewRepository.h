@@ -24,7 +24,9 @@ struct ReviewItem {
  * review_items 的 WHERE 片段在本仓储内单源生成，到期列表、到期计数与总数共用同一口径。
  *
  * **悬空过滤作为可开关策略**：内容库删题后 review_items 会留下引用已不存在 question_id 的
- * 条目（db_replace 合并内容库后尤其明显）→ 默认开启过滤（且 questions 表存在时才生效），
+ * 条目（db_replace 合并内容库后尤其明显）→ 默认开启过滤。questions 表存在性按未限定 SQL 的
+ * 解析范围检查（main / temp / 各 ATTACH 库，含 content 内容库）：表可解析时追加
+ * `question_id IN (SELECT id FROM questions)`；所有 schema 均无 questions 表时不过滤。
  * 可用 setDanglingFilter(false) 关闭以观察原始队列。
  */
 class ReviewRepository {
@@ -63,9 +65,10 @@ public:
     bool bumpStreak(int userId, int questionId, int streak, int64_t nextReviewAt);
 
 private:
+    /** questions 表是否可被未限定 SQL 解析到（main / temp / 各 ATTACH 库，含 content） */
     bool questionsTableExists() const;
 
-    /** 悬空过滤后缀：开关开启且 questions 表存在时生效（单源，三处查询共用） */
+    /** 悬空过滤后缀：开关开启且 questions 表可解析时生效（单源，三处查询共用） */
     std::string danglingSuffix() const;
 
     DatabaseManager* db;

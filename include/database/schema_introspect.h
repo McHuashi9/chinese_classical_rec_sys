@@ -37,7 +37,9 @@ inline std::string quoteIdentifier(const std::string& name)
     return "\"" + name + "\"";
 }
 
-// 表是否存在（type='table'，排除 view/索引）
+// 表是否存在（type='table'，排除 view/索引）：只查主库 main。
+// 用户库迁移（UserRepository / ReadingHistoryRepository）判断主库旧表用本函数；
+// 需要与未限定表名 SQL 的解析范围一致（main/temp/ATTACH）时用 tableExistsInAnySchema。
 inline bool tableExists(sqlite3* db, const std::string& table)
 {
     if (!db) return false;
@@ -48,6 +50,30 @@ inline bool tableExists(sqlite3* db, const std::string& table)
     const bool exists = (sqlite3_step(stmt) == SQLITE_ROW);
     sqlite3_finalize(stmt);
     return exists;
+}
+
+// 表是否存在于“未限定表名 SQL 可解析到的任一 schema”：main、temp 与各 ATTACH 库。
+// 与 `SELECT ... FROM <table>` 的表解析范围一致（运行时 questions 位于 ATTACH 的 content 库，
+// 未限定 sqlite_master 只查 main，不能用来判断这类表）。
+// schema 别名取自 PRAGMA database_list；只处理合法标识符别名（DatabaseManager::attachDatabase 已校验）。
+inline bool tableExistsInAnySchema(sqlite3* db, const std::string& table)
+{
+    if (!db) return false;
+    Statement schemas(db, "PRAGMA database_list;");
+    if (!schemas.ok()) return false;
+    while (schemas.step() == SQLITE_ROW) {
+        Row row;
+        schemas.readRow(row);
+        const std::string quotedSchema = quoteIdentifier(row.text("name"));
+        if (quotedSchema.empty()) continue;
+        const std::string sql = "SELECT 1 FROM " + quotedSchema +
+                                ".sqlite_master WHERE type='table' AND name = ? LIMIT 1;";
+        Statement exists(db, sql);
+        if (!exists.ok()) continue;
+        if (!exists.bind({table})) continue;
+        if (exists.step() == SQLITE_ROW) return true;
+    }
+    return false;
 }
 
 // 表原始建表语句（sqlite_master.sql）；无表/出错返回空串
