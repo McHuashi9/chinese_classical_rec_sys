@@ -8,6 +8,8 @@ import 'package:chinese_classical_rec_sys/state/reading_controller.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
+import 'package:chinese_classical_rec_sys/engine/algorithm_constants.dart';
+import 'package:chinese_classical_rec_sys/engine/text_repository.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
@@ -29,6 +31,36 @@ class _ReadEffectTracker extends FakeQuizTracker {
     }
     return User.allocate(calloc);
   }
+}
+
+/// 仅实现列表与详情读取的文本仓库：记录详情请求次数以验证初始化篇缓存。
+class _FakeTextRepository implements TextRepository {
+  _FakeTextRepository(this.summaries, {this.details = const {}});
+
+  final List<ChineseText> summaries;
+  final Map<int, ChineseText> details;
+  final List<int> detailRequests = [];
+
+  @override
+  void loadTextCache() {}
+
+  @override
+  ChineseText? getTextDetail(int textId) {
+    detailRequests.add(textId);
+    return details[textId];
+  }
+
+  @override
+  String getAnnotations(int textId) => '';
+
+  @override
+  String getTranslation(int textId) => '';
+
+  @override
+  int get textCount => summaries.length;
+
+  @override
+  List<ChineseText> get texts => summaries;
 }
 
 /// 构造真实视图侧分页器：分页算法经状态层测试验证，状态层本身不依赖排版度量。
@@ -439,6 +471,149 @@ void main() {
         expect(ctrl.pageStartsInTranslation, [false, true],
             reason: '单页兜底未重新切页，沿用旧页首状态');
       });
+    });
+  });
+
+  group('AppCoordinator.getInitTexts 初始化篇详情', () {
+    late NavigationController navCtrl;
+    late SettingsController settingsCtrl;
+    late ReadTracker readTracker;
+    late ReadingController readingCtrl;
+    late UserController userCtrl;
+    late _FakeTextRepository repo;
+
+    setUp(() {
+      navCtrl = NavigationController();
+      settingsCtrl = SettingsController();
+      readTracker = ReadTracker();
+      readingCtrl = ReadingController(readTracker);
+      userCtrl = UserController();
+    });
+
+    AppCoordinator buildCoord() {
+      final coord = AppCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+        textRepo: repo,
+      );
+      coord.initialized.value = true;
+      addTearDown(coord.dispose);
+      return coord;
+    }
+
+    const summaryYan = ChineseText(
+      id: 41,
+      title: '严先生祠堂记',
+      author: '范仲淹',
+      dynasty: '宋',
+    );
+    const summaryZhou = ChineseText(
+      id: 166,
+      title: '周郑交质',
+      author: '左丘明',
+      dynasty: '先秦',
+    );
+
+    test('按标题筛出两篇并按 id 补详情（真实 charCount）', () {
+      repo = _FakeTextRepository(
+        const [
+          summaryYan,
+          ChineseText(
+              id: 999, title: '岳阳楼记', author: '范仲淹', dynasty: '宋'),
+          summaryZhou,
+        ],
+        details: const {
+          41: ChineseText(
+            id: 41,
+            title: '严先生祠堂记',
+            author: '范仲淹',
+            dynasty: '宋',
+            content: '正文41',
+            charCount: 1520,
+          ),
+          166: ChineseText(
+            id: 166,
+            title: '周郑交质',
+            author: '左丘明',
+            dynasty: '先秦',
+            content: '正文166',
+            charCount: 200,
+          ),
+        },
+      );
+      final coord = buildCoord();
+
+      final texts = coord.getInitTexts();
+      expect(texts.map((t) => t.id), [41, 166]);
+      expect(texts[0].content, '正文41');
+      expect(texts[0].charCount, 1520);
+      expect(texts[1].charCount, 200);
+      expect(minReadTimeSeconds(texts[0].charCount), 608.0,
+          reason: '清单阈值按真实字数计算，不再落到 30s 兜底');
+      expect(repo.detailRequests, [41, 166]);
+    });
+
+    test('重复调用复用详情缓存，不重复走 FFI', () {
+      repo = _FakeTextRepository(
+        const [summaryYan, summaryZhou],
+        details: const {
+          41: ChineseText(
+            id: 41,
+            title: '严先生祠堂记',
+            author: '范仲淹',
+            dynasty: '宋',
+            content: '正文41',
+            charCount: 1520,
+          ),
+          166: ChineseText(
+            id: 166,
+            title: '周郑交质',
+            author: '左丘明',
+            dynasty: '先秦',
+            content: '正文166',
+            charCount: 200,
+          ),
+        },
+      );
+      final coord = buildCoord();
+
+      final first = coord.getInitTexts();
+      final second = coord.getInitTexts();
+      expect(repo.detailRequests, [41, 166], reason: '每个 id 只取一次详情');
+      expect(identical(first[0], second[0]), isTrue);
+      expect(second[0].charCount, 1520);
+    });
+
+    test('详情缺失时回退摘要并缓存，后续不再重复请求', () {
+      repo = _FakeTextRepository(const [summaryYan]);
+      final coord = buildCoord();
+
+      final first = coord.getInitTexts();
+      expect(first.single.title, '严先生祠堂记');
+      expect(first.single.charCount, 0);
+      final second = coord.getInitTexts();
+      expect(second.single.charCount, 0);
+      expect(repo.detailRequests, [41],
+          reason: '回退摘要同样缓存，避免每次 build 反复取详情');
+    });
+
+    test('未初始化时返回空列表，不请求详情', () {
+      repo = _FakeTextRepository(const [summaryYan]);
+      final coord = AppCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+        textRepo: repo,
+      );
+      addTearDown(coord.dispose);
+
+      expect(coord.getInitTexts(), isEmpty);
+      expect(repo.detailRequests, isEmpty);
     });
   });
 

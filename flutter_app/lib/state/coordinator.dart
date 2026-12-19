@@ -61,13 +61,22 @@ class AppCoordinator {
   int _statsGeneration = 0;
   int _statsEpoch = -1;
 
+  /// 测试注入的文本仓库；省略时由 [init] 按打开的内容库创建。
+  final TextRepository? _injectedTextRepo;
+
+  /// 初始化篇详情缓存：按文本 id 缓存，重复 [getInitTexts] 不重复走 FFI。
+  final Map<int, ChineseText> _initTextDetails = {};
+
   AppCoordinator({
     required this.navCtrl,
     required this.settingsCtrl,
     required this.readingCtrl,
     required this.userCtrl,
     required this.readTracker,
-  });
+    TextRepository? textRepo,
+  }) : _injectedTextRepo = textRepo {
+    if (textRepo != null) _textRepo = textRepo;
+  }
 
   NativeBridge? get bridge => _bridge;
   bool get isInitialized => initialized.value;
@@ -106,9 +115,24 @@ class AppCoordinator {
       isInitialized ? _textRepo.getTranslation(textId) : '';
 
   /// 强制初始化使用的两篇短文（按标题匹配；缺失时返回空列表）。
+  ///
+  /// 按 id 拉取详情并缓存，返回值携带真实 `charCount`，使清单阈值与阅读页一致；
+  /// 详情读取失败时回退到列表摘要并同样缓存，避免重复 build 反复走 FFI。
   List<ChineseText> getInitTexts() {
+    if (!isInitialized) return [];
     const titles = {'严先生祠堂记', '周郑交质'};
-    return _textRepo.texts.where((t) => titles.contains(t.title)).toList();
+    return [
+      for (final t in _textRepo.texts)
+        if (titles.contains(t.title)) _initTextDetail(t),
+    ];
+  }
+
+  ChineseText _initTextDetail(ChineseText summary) {
+    final cached = _initTextDetails[summary.id];
+    if (cached != null) return cached;
+    final resolved = _textRepo.getTextDetail(summary.id) ?? summary;
+    _initTextDetails[summary.id] = resolved;
+    return resolved;
   }
 
   Future<bool> init(
@@ -135,7 +159,7 @@ class AppCoordinator {
       }
       _dbOpenErrorCode = null;
 
-      _textRepo = TextRepository(_bridge!);
+      _textRepo = _injectedTextRepo ?? TextRepository(_bridge!);
       _textRepo.loadTextCache();
       _engine = RecommendationEngine(_bridge!);
       _profileRepo = FfiProfileRepository(_bridge!);
@@ -478,6 +502,7 @@ class AppCoordinator {
       }
       // 成功后：内容库已原子替换并重挂载，文本缓存失效重建；用户库/当前档案未动。
       _textRepo.loadTextCache();
+      _initTextDetails.clear();
       _reloadUserScopedState();
     } finally {
       syncing.value = false;

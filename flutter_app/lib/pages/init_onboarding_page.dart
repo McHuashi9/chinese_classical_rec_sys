@@ -213,9 +213,8 @@ class _InitOnboardingPageState extends State<InitOnboardingPage> {
     required bool showTutorial,
   }) async {
     final coord = context.read<AppCoordinator>();
-    // getInitTexts() 返回的是列表缓存（无正文），进入阅读前必须拉全文；
-    // 否则 ReadingFrame 会显示“暂无内容”。
-    final detail = coord.getTextDetail(text.id);
+    // getInitTexts() 已按 id 补全文并缓存真实字数；仅摘要缺正文时回退拉详情。
+    final detail = text.content.isNotEmpty ? text : coord.getTextDetail(text.id);
     if (detail == null || detail.content.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -198,8 +198,41 @@ void main() {
     expect(find.text('还需阅读：严先生祠堂记、周郑交质'), findsOneWidget);
   });
 
-  testWidgets('点击阅读会加载正文详情，不显示暂无内容', (tester) async {
-    // 生产路径 getInitTexts() 返回列表缓存（无正文），正文需要 getTextDetail() 拉取。
+  testWidgets('初始化清单与阅读页使用同一真实字数阈值，正文直接取自详情', (tester) async {
+    // 生产路径 getInitTexts() 按 id 补详情并缓存真实 charCount；清单与阅读页阈值同源。
+    coord.initTexts = [
+      ChineseText(
+        id: 41,
+        title: '严先生祠堂记',
+        author: '范仲淹',
+        dynasty: '宋',
+        source: '古文观止',
+        content: '先生之风，山高水长。',
+        charCount: 150, // 150 / 150 * 60 = 60s
+        difficulties: List.filled(10, 0.5),
+      ),
+    ];
+    await tester.pumpWidget(wrap(const InitOnboardingPage()));
+    await tester.pumpAndSettle();
+
+    // 清单显示真实所需时长（旧契约 charCount=0 时显示 30s 兜底）。
+    expect(find.textContaining('未读 · 还需 60s'), findsOneWidget);
+    expect(find.textContaining('30s'), findsNothing);
+
+    await tester.tap(find.text('阅读'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无内容'), findsNothing);
+    expect(find.text('先生之风，山高水长。'), findsOneWidget);
+    // 阅读页阈值与清单一致：待读篇目非空时倒计时带“还需阅读”措辞。
+    expect(find.text('还需阅读 60s'), findsOneWidget);
+    // 初始化阅读页与正常阅读页一致：无 AppBar 返回按钮、标题只出现一次（在 ReadingFrame 内）
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    expect(find.text('严先生祠堂记'), findsOneWidget);
+  });
+
+  testWidgets('详情缺失时回退列表摘要：清单走 30s 兜底，进入阅读仍按 id 拉详情', (tester) async {
+    // 仅在按 id 取详情失败时回退到列表摘要（charCount=0 → 30s 兜底）。
     coord.initTexts = [
       ChineseText(
         id: 41,
@@ -214,12 +247,14 @@ void main() {
     ];
     coord.detailOverride = _text(41, '严先生祠堂记');
     await tester.pumpWidget(wrap(const InitOnboardingPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('未读 · 还需 30s'), findsOneWidget);
+
     await tester.tap(find.text('阅读'));
     await tester.pumpAndSettle();
 
     expect(find.text('暂无内容'), findsNothing);
-    // 初始化阅读页与正常阅读页一致：无 AppBar 返回按钮、标题只出现一次（在 ReadingFrame 内）
-    expect(find.byIcon(Icons.arrow_back), findsNothing);
     expect(find.text('严先生祠堂记'), findsOneWidget);
   });
 
