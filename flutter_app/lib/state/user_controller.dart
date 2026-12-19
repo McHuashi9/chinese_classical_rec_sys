@@ -150,11 +150,19 @@ class UserController extends ChangeNotifier {
   }
 
   /// 重查当前档案的强制初始化状态（切换档案 / 初始化完成 / 继承后调用）。
-  /// 返回是否成功读到状态；未注入仓库返回 false。
+  /// 返回是否成功读到状态；未注入仓库或查询抛 [FfiException] 返回 false。
+  ///
+  /// 查询失败时记录操作与错误码，保持原状态不变且不通知监听者，异常不穿出。
   bool refreshInitState() {
     final repo = _initRepo;
     if (repo == null) return false;
-    _isInitialized = repo.isInitialized();
+    try {
+      _isInitialized = repo.isInitialized();
+    } on FfiException catch (e) {
+      AppLogger().warn(
+          'refreshInitState 失败: 读取初始化状态异常 operation=${e.operation} code=${e.codeName}');
+      return false;
+    }
     notifyListeners();
     return true;
   }

@@ -165,7 +165,11 @@ Future<void> _showCreateProfileDialog(
       }
       return;
     }
-    coord.userCtrl.refreshInitState();
+    if (!coord.userCtrl.refreshInitState() && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已切换到“$name”，但初始化状态读取失败，请重启应用')),
+      );
+    }
     return;
   }
 
@@ -186,8 +190,16 @@ Future<void> _showCreateProfileDialog(
     }
     return;
   }
-  coord.userCtrl.refreshInitState();
-  if (context.mounted && !coord.userCtrl.isInitialized) {
+  final refreshOk = coord.userCtrl.refreshInitState();
+  if (!context.mounted) return;
+  if (!refreshOk) {
+    // 状态未知时按现有页面提示失败并留在设置页，不凭旧缓存误推初始化引导。
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('创建成功，但初始化状态读取失败，请重启应用')),
+    );
+    return;
+  }
+  if (!coord.userCtrl.isInitialized) {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const InitOnboardingPage()),
     );
