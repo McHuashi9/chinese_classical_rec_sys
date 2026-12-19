@@ -8,7 +8,7 @@ class TranslationBuilder {
 
   static final RegExp _translatorNameRe = RegExp(r'^（[^）]{1,10}）$');
 
-  /// 零宽字符，包裹译文段供 [AnnotatedTextBuilder] 区分样式
+  /// 零宽字符，包裹译文段供 `widgets/annotated_text_builder.dart` 区分样式
   static const String mark = '\u200B';
 
   static List<String> _splitParagraphs(String text) {
