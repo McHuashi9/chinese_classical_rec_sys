@@ -47,11 +47,12 @@ public:
 
     /**
      * @brief 设置日志级别
-     * @param level 日志级别（debug/info/warn/error）；未知取值忽略
+     * @param level 日志级别（debug/info/warn/error，区分大小写）；未知取值忽略且不改变当前级别
+     * @return true 已应用；false 取值未知
      *
-     * A3：级别会被记住，供之后才发生的 [init] 使用（避免启动段被默认 INFO 覆盖）。
+     * 显式级别会被记住，供之后才发生的 [init] 使用（避免启动段被默认 INFO 覆盖）。
      */
-    void setLevel(const std::string& level);
+    bool setLevel(const std::string& level);
 
     /**
      * @brief 测试专用：清空单例内部 sink 与初始化状态。

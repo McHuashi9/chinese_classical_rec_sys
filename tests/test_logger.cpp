@@ -8,6 +8,11 @@
 #include <sstream>
 #include <string>
 
+extern "C" {
+void log_write(int level, const char* message);
+void log_set_level(const char* level);
+}
+
 namespace {
 
 struct TempLoggerDir {
@@ -40,6 +45,18 @@ std::string readFile(const std::filesystem::path& path)
     std::ostringstream out;
     out << in.rdbuf();
     return out.str();
+}
+
+// 返回包含 needle 的第一行；空串表示没有命中。spdlog 的 %l 输出小写级别标签
+//（[debug] / [info] / [warn] / [error]），按标签断言时以小写为准。
+std::string lineContaining(const std::string& content, const std::string& needle)
+{
+    std::istringstream in(content);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.find(needle) != std::string::npos) return line;
+    }
+    return {};
 }
 
 }  // namespace
@@ -161,6 +178,50 @@ TEST_CASE("Logger 文件达到轮转阈值后生成 app.1.log", "[logger]")
         dir.path / ("app." + std::to_string(Logger::kRotateMaxFiles + 1) + ".log")));
     CHECK(std::filesystem::file_size(dir.path / "app.log") <= Logger::kRotateMaxBytes);
     CHECK(std::filesystem::file_size(dir.path / "app.1.log") <= Logger::kRotateMaxBytes);
+    Logger::getInstance().resetForTest();
+}
+
+TEST_CASE("log_write 空消息指针以占位文本记录", "[logger][bridge]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir dir("bridge_null_message");
+    REQUIRE(Logger::getInstance().init(dir.path.string()));
+
+    log_write(1, nullptr);
+
+    const auto line = lineContaining(readFile(dir.filePath()), "<null>");
+    CHECK(line.find("[info]") != std::string::npos);
+    Logger::getInstance().resetForTest();
+}
+
+TEST_CASE("log_set_level 非法值不切换级别且回执如实记录", "[logger][bridge]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir dir("bridge_invalid_level");
+    REQUIRE(Logger::getInstance().init(dir.path.string()));
+
+    // 先切到 debug，保证后续 DEBUG 级探针可见。
+    log_set_level("debug");
+    log_set_level("verbose");
+    log_write(0, "debug-probe-after-invalid");
+    // DEBUG 不触发 flush（flush_on(info)）；补一条 INFO 让前面的 DEBUG 行落盘。
+    log_write(1, "flush-after-invalid");
+
+    const auto content = readFile(dir.filePath());
+    CHECK(content.find("bridge: 日志级别切换为 debug") != std::string::npos);
+    CHECK(content.find("bridge: 未知日志级别 “verbose”，保持当前级别") != std::string::npos);
+    CHECK(content.find("bridge: 日志级别切换为 verbose") == std::string::npos);
+    CHECK(lineContaining(content, "debug-probe-after-invalid").find("[debug]") !=
+          std::string::npos);
+
+    // NULL 级别同样不崩溃、不切换级别。
+    log_set_level(nullptr);
+    log_write(0, "debug-probe-after-null");
+    log_write(1, "flush-after-null");
+    const auto afterNull = readFile(dir.filePath());
+    CHECK(afterNull.find("bridge: 日志级别为 NULL，保持当前级别") != std::string::npos);
+    CHECK(lineContaining(afterNull, "debug-probe-after-null").find("[debug]") !=
+          std::string::npos);
     Logger::getInstance().resetForTest();
 }
 

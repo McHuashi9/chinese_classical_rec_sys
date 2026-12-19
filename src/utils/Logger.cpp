@@ -208,7 +208,7 @@ void Logger::applyLevel(spdlog::level::level_enum level) {
     }
 }
 
-void Logger::setLevel(const std::string& level) {
+bool Logger::setLevel(const std::string& level) {
     std::lock_guard<std::mutex> lock(mutex_);
     spdlog::level::level_enum target;
     if (level == "debug") {
@@ -220,14 +220,15 @@ void Logger::setLevel(const std::string& level) {
     } else if (level == "error") {
         target = spdlog::level::err;
     } else {
-        // 未知取值忽略（Dart 侧白名单归一，不在此处理）
-        return;
+        // 未知取值忽略，保持当前级别（白名单归一在 Dart 侧完成）。
+        return false;
     }
 
     // 记住显式级别，供之后才发生的 init 使用（否则 init 会把级别覆盖回默认）。
     levelOverride_ = target;
     hasLevelOverride_ = true;
     applyLevel(target);
+    return true;
 }
 
 void Logger::resetForTest() {
