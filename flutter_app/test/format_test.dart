@@ -23,5 +23,33 @@ void main() {
       expect(
           formatNextReviewTime(ts, DateTime(2026, 8, 20, 0, 1)), '8月19日 23:59');
     });
+
+    test('跨月边界：月末的“明天”落到次月 1 日', () {
+      final now = DateTime(2026, 8, 31, 23, 30);
+      final todayTs =
+          DateTime(2026, 8, 31, 8, 5).millisecondsSinceEpoch ~/ 1000;
+      final tomorrowTs =
+          DateTime(2026, 9, 1, 0, 5).millisecondsSinceEpoch ~/ 1000;
+      final laterTs =
+          DateTime(2026, 9, 2, 12, 0).millisecondsSinceEpoch ~/ 1000;
+
+      expect(formatNextReviewTime(todayTs, now), '今天 08:05');
+      expect(formatNextReviewTime(tomorrowTs, now), '明天 00:05');
+      expect(formatNextReviewTime(laterTs, now), '9月2日 12:00');
+    });
+
+    test('跨年边界：12 月 31 日的“明天”落到次年 1 月 1 日', () {
+      final now = DateTime(2026, 12, 31, 23, 30);
+      final todayTs =
+          DateTime(2026, 12, 31, 23, 59).millisecondsSinceEpoch ~/ 1000;
+      final tomorrowTs =
+          DateTime(2027, 1, 1, 0, 1).millisecondsSinceEpoch ~/ 1000;
+      final laterTs =
+          DateTime(2027, 1, 2, 9, 0).millisecondsSinceEpoch ~/ 1000;
+
+      expect(formatNextReviewTime(todayTs, now), '今天 23:59');
+      expect(formatNextReviewTime(tomorrowTs, now), '明天 00:01');
+      expect(formatNextReviewTime(laterTs, now), '1月2日 09:00');
+    });
   });
 }

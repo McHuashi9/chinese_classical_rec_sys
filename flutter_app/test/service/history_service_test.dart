@@ -1,4 +1,9 @@
+import 'dart:ffi';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chinese_classical_rec_sys/bridge/ffi_bindings.dart';
+import 'package:chinese_classical_rec_sys/engine/text_repository.dart';
 import 'package:chinese_classical_rec_sys/service/history_service.dart';
 
 /// 构造本地时间某天的 timestamp（秒），避免时区偏移导致日期断言漂移
@@ -15,6 +20,28 @@ ReadingRecord rec(int textId, double readTime, int timestamp) => ReadingRecord(
     );
 
 void main() {
+  group('HistoryService.getRecent 参数校验', () {
+    test('limit <= 0 在访问桥之前抛 ArgumentError', () {
+      // 入口校验不触碰桥，但仍需 NativeBridge 实例；仅在本机有核心产物时运行，
+      // 缺失时跳过（真实桥路径见 integration/engine_chain_test.dart）。
+      final bridge = _tryLoadBridge();
+      if (bridge == null) {
+        markTestSkipped('未找到 libchinese_core.so，跳过 getRecent 入口校验');
+        return;
+      }
+      addTearDown(() => NativeBridge.instance = null);
+      final service = HistoryService(bridge, TextRepository(bridge));
+      for (final limit in [0, -1]) {
+        expect(
+          () => service.getRecent(limit),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'limit')
+              .having((e) => e.invalidValue, 'invalidValue', limit)),
+        );
+      }
+    });
+  });
+
   group('HistoryService.computeStats', () {
     test('空列表：全零', () {
       final s = HistoryService.computeStats([]);
@@ -93,4 +120,18 @@ void main() {
       expect(s.longestStreak, 1);
     });
   });
+}
+
+NativeBridge? _tryLoadBridge() {
+  for (final p in [
+    '../build/libchinese_core.so',
+    '../build/tests/libchinese_core.so',
+    'build/libchinese_core.so',
+  ]) {
+    final f = File(p);
+    if (f.existsSync()) {
+      return NativeBridge.fromLib(DynamicLibrary.open(f.absolute.path));
+    }
+  }
+  return null;
 }

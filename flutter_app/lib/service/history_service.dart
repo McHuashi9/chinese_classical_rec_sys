@@ -68,7 +68,7 @@ class ReadingStats {
 /// 阅读历史查询与统计入口。
 ///
 /// 持有桥与 [TextRepository] 引用但不接管其生命周期；调用前引擎须已完成 `db_open`。
-/// 桥返回负错误码时统一抛 [FfiException]，0 与空列表是合法成功结果。
+/// 参数校验失败抛 [ArgumentError]；桥返回负错误码时统一抛 [FfiException]，0 与空列表是成功结果。
 class HistoryService {
   final NativeBridge _bridge;
   final TextRepository _textRepo;
@@ -79,9 +79,13 @@ class HistoryService {
   /// 返回最近 [limit] 条阅读记录，按阅读时间倒序。
   ///
   /// 文章元数据取自 [TextRepository.texts] 缓存：调用前未加载缓存或缓存未命中时，
-  /// 记录照常返回，标题降级为 `(未知)`、作者与朝代为空格。
-  /// [limit] 必须大于 0；参数非法或查询失败抛 [FfiException]。返回记录不共享原生内存。
+  /// 记录照常返回，标题降级为 `(未知)`，作者与朝代为空串。
+  /// [limit] 必须为正数，否则在访问桥之前抛 [ArgumentError]；查询失败抛 [FfiException]。
+  /// 0 条记录（空列表）是合法成功结果；返回记录不共享原生内存。
   List<ReadingRecord> getRecent(int limit) {
+    if (limit <= 0) {
+      throw ArgumentError.value(limit, 'limit', 'limit 必须大于 0');
+    }
     final ptr = calloc<ReadingRecordData>(limit);
     final count = _bridge.historyGetRecent(limit, ptr, limit);
     if (count < 0) {
