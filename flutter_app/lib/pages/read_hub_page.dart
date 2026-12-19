@@ -11,6 +11,7 @@ import 'package:chinese_classical_rec_sys/state/user_controller.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/dialogs.dart';
 import 'package:chinese_classical_rec_sys/widgets/reading_frame.dart';
+import 'package:chinese_classical_rec_sys/widgets/reading_paginator.dart';
 import 'package:chinese_classical_rec_sys/pages/article_detail_page.dart';
 import 'package:chinese_classical_rec_sys/pages/quiz_page.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
@@ -459,12 +460,15 @@ class _ReadHubPageState extends State<ReadHubPage>
       onToggleTranslation: () =>
           readingCtrl.setShowTranslation(!readingCtrl.showTranslation),
       onPaginate: (w, h) => readingCtrl.paginate(
-        w.toDouble(),
-        h.toDouble(),
-        AppTheme.screenSizeForWidth(MediaQuery.sizeOf(context).width),
-        settingsCtrl.fontScale,
-        isDark,
-        accentColor: context.accent,
+        buildReadingPaginator(
+          pageWidth: w.toDouble(),
+          pageHeight: h.toDouble(),
+          screenSize:
+              AppTheme.screenSizeForWidth(MediaQuery.sizeOf(context).width),
+          fontScale: settingsCtrl.fontScale,
+          isDark: isDark,
+          accentColor: context.accent,
+        ),
       ),
       onNextPage: readingCtrl.nextPage,
       onPrevPage: readingCtrl.prevPage,

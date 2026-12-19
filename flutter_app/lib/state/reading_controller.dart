@@ -1,11 +1,27 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
-import 'package:chinese_classical_rec_sys/engine/annotation_parser.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
 import 'package:chinese_classical_rec_sys/engine/translation_builder.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
-import 'package:chinese_classical_rec_sys/theme/theme.dart';
+
+/// 一次分页的结果。
+///
+/// [pageStartsInTranslation] 为 null 表示未重新切页（单页兜底），调用方沿用上次状态。
+class ReadingPagination {
+  final List<String> pages;
+  final List<bool>? pageStartsInTranslation;
+
+  const ReadingPagination({required this.pages, this.pageStartsInTranslation});
+}
+
+/// 视图侧分页器：输入页源文本与注释表，返回分页结果。
+///
+/// 排版度量（TextPainter 与响应式字号）由视图模块实现并注入；
+/// 状态层只保存结果，不直接依赖排版引擎与主题。
+typedef ReadingPaginator = ReadingPagination Function(
+  String content,
+  Map<int, String> annotations,
+);
 
 class ReadingController extends ChangeNotifier {
   final ReadTracker _readTracker;
@@ -91,39 +107,22 @@ class ReadingController extends ChangeNotifier {
     return true;
   }
 
-  void paginate(double pageWidth, double pageHeight, ScreenSize screenSize,
-      double fontScale, bool isDark,
-      {Color accentColor = AppTheme.vermilion}) {
-    if (_readingText == null) return;
-    final content = _showTranslation ? _interleavedText : _readingText!.content;
+  /// 用视图侧 [paginator] 重新分页当前页源文本（原文或译文交错文本）。
+  ///
+  /// 页源文本为空时只清空页列表；分页器未给出页首译文状态时沿用上次值。
+  void paginate(ReadingPaginator paginator) {
+    final text = _readingText;
+    if (text == null) return;
+    final content = _showTranslation ? _interleavedText : text.content;
     if (content.isEmpty) {
       _pages = [];
       return;
     }
 
-    final bodyStyle = AppTheme.bodyReadingSize(screenSize, fontScale);
-    final tp = TextPainter(
-      text: AnnotatedTextBuilder.build(content, _annotations, bodyStyle,
-          isDark: isDark, accentColor: accentColor),
-      textDirection: TextDirection.ltr,
-    );
-    tp.layout(maxWidth: pageWidth);
-    final lineMetrics = tp.computeLineMetrics();
-
-    final lineHeight = (bodyStyle.fontSize ?? 16.0) * (bodyStyle.height ?? 1.8);
-    final linesPerPage = (pageHeight / lineHeight).floor();
-    if (linesPerPage <= 0 || lineMetrics.isEmpty) {
-      _pages = [content];
-      _currentPage = 0;
-      notifyListeners();
-      return;
-    }
-
-    final (pages, rawStarts) =
-        _splitIntoPages(tp, lineMetrics, linesPerPage, content);
-    _pages = pages;
-    _pageStartsInTranslation =
-        _computePageStartsInTranslation(content, rawStarts);
+    final result = paginator(content, _annotations);
+    _pages = result.pages;
+    final starts = result.pageStartsInTranslation;
+    if (starts != null) _pageStartsInTranslation = starts;
     _currentPage = _currentPage.clamp(0, _pages.length - 1);
     notifyListeners();
   }
@@ -185,75 +184,6 @@ class ReadingController extends ChangeNotifier {
     _readingTimer?.cancel();
     _readingTimer = null;
     notifyListeners();
-  }
-
-  (List<String>, List<int>) _splitIntoPages(
-    TextPainter tp,
-    List<LineMetrics> lineMetrics,
-    int linesPerPage,
-    String content,
-  ) {
-    // 译文交错文本的零宽标记（\u200B）不参与排版（AnnotatedTextBuilder 仅作样式
-    // 分隔符），TextPainter 返回的偏移是去标记后的"排版空间"；直接用它切含标记的
-    // 原始字符串会逐页错位、末页截断。先把排版偏移映射回原始字符串偏移。
-    final paintedToRaw = _buildPaintedOffsetMap(content);
-    final result = <String>[];
-    final rawStarts = <int>[];
-    for (int startLine = 0; startLine < lineMetrics.length; startLine += linesPerPage) {
-      final startOffset = startLine == 0
-          ? 0
-          : _getLineStartOffset(tp, lineMetrics, startLine);
-      final rawStart = paintedToRaw[startOffset];
-      final endLine = (startLine + linesPerPage - 1).clamp(0, lineMetrics.length - 1);
-      final endOffset = tp.getPositionForOffset(
-        Offset(tp.width, lineMetrics[endLine].baseline),
-      ).offset;
-      rawStarts.add(rawStart);
-      result.add(
-        content
-            .substring(rawStart, paintedToRaw[endOffset])
-            .trimRight(),
-      );
-    }
-    return (result, rawStarts);
-  }
-
-  /// 排版偏移 → 原始字符串偏移映射：`map[p]` = 原始串中第 p 个排版字符的位置；
-  /// 末尾追加原始串总长（排版末尾边界 = 原始串末尾）。
-  /// 无标记文本（纯原文）时映射为恒等，行为不变。
-  List<int> _buildPaintedOffsetMap(String content) {
-    final map = <int>[];
-    for (int i = 0; i < content.length; i++) {
-      if (content[i] == TranslationBuilder.mark) continue;
-      map.add(i);
-    }
-    map.add(content.length);
-    return map;
-  }
-
-  /// 计算每页原始起点是否处于译文段内部（起点前零宽标记数为奇数）。
-  List<bool> _computePageStartsInTranslation(
-      String content, List<int> rawStarts) {
-    final marks = <int>[];
-    for (int i = 0; i < content.length; i++) {
-      if (content[i] == TranslationBuilder.mark) marks.add(i);
-    }
-    return [
-      for (final start in rawStarts)
-        marks.where((m) => m < start).length.isOdd,
-    ];
-  }
-
-  int _getLineStartOffset(
-    TextPainter tp,
-    List<LineMetrics> lineMetrics,
-    int lineIndex,
-  ) {
-    if (lineIndex <= 0) return 0;
-    final pos = tp.getPositionForOffset(
-      Offset(0, lineMetrics[lineIndex].baseline),
-    );
-    return pos.offset;
   }
 
   @override

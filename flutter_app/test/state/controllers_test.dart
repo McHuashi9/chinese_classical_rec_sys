@@ -13,6 +13,7 @@ import 'package:chinese_classical_rec_sys/models/user.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/bridge/c_types.dart';
 import 'package:chinese_classical_rec_sys/engine/ffi_call.dart';
+import 'package:chinese_classical_rec_sys/widgets/reading_paginator.dart';
 
 import '../helpers/quiz_test_support.dart';
 
@@ -29,6 +30,24 @@ class _ReadEffectTracker extends FakeQuizTracker {
     return User.allocate(calloc);
   }
 }
+
+/// 构造真实视图侧分页器：分页算法经状态层测试验证，状态层本身不依赖排版度量。
+ReadingPaginator _readingPaginator({
+  double width = 400,
+  double height = 600,
+  ScreenSize screenSize = ScreenSize.medium,
+  double fontScale = 1.0,
+  bool isDark = false,
+  Color accentColor = AppTheme.vermilion,
+}) =>
+    buildReadingPaginator(
+      pageWidth: width,
+      pageHeight: height,
+      screenSize: screenSize,
+      fontScale: fontScale,
+      isDark: isDark,
+      accentColor: accentColor,
+    );
 
 void main() {
   group('NavigationController', () {
@@ -168,7 +187,7 @@ void main() {
           dynasty: '唐',
         );
         ctrl.loadText(text);
-        ctrl.paginate(400, 600, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator());
         expect(ctrl.pages, isEmpty);
         expect(ctrl.totalPages, 0);
       });
@@ -184,7 +203,7 @@ void main() {
           content: 'Hello World',
         );
         ctrl.loadText(text);
-        ctrl.paginate(400, 600, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator());
         expect(ctrl.pages.length, 1);
         expect(ctrl.currentPage, 0);
         expect(ctrl.totalPages, 1);
@@ -206,7 +225,7 @@ void main() {
           content: longContent,
         );
         ctrl.loadText(text);
-        ctrl.paginate(200, 100, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator(width: 200, height: 100));
         expect(ctrl.pages.length, greaterThan(1));
         expect(ctrl.totalPages, greaterThan(1));
       });
@@ -224,7 +243,7 @@ void main() {
           content: longContent,
         );
         ctrl.loadText(text);
-        ctrl.paginate(200, 100, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator(width: 200, height: 100));
         expect(ctrl.currentPage, 0);
 
         ctrl.nextPage();
@@ -252,7 +271,7 @@ void main() {
           content: longContent,
         );
         ctrl.loadText(text);
-        ctrl.paginate(200, 100, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator(width: 200, height: 100));
         final last = ctrl.totalPages - 1;
         for (int i = 0; i < last + 5; i++) {
           ctrl.nextPage();
@@ -296,11 +315,11 @@ void main() {
           showTranslation: false,
         );
         expect(ctrl.showTranslation, false);
-        ctrl.paginate(400, 600, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator());
         expect(ctrl.pages.join('\n'), isNot(contains('\u200B')));
 
         ctrl.setShowTranslation(true);
-        ctrl.paginate(400, 600, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator());
         final joined = ctrl.pages.join('\n');
         expect(joined, contains('\u200B译文一\u200B'));
         expect(joined, contains('原文一'));
@@ -322,7 +341,7 @@ void main() {
           showTranslation: true,
         );
         // 小页高强制分多页（2 行/页）
-        ctrl.paginate(400, 60, ScreenSize.medium, 1.0, false);
+        ctrl.paginate(_readingPaginator(width: 400, height: 60));
         expect(ctrl.pages.length, greaterThan(1));
 
         final joined = ctrl.pages.join('\n');
@@ -336,6 +355,89 @@ void main() {
         // 顺序保持：首段在首页首行，末段在末页尾部
         expect(ctrl.pages.first.trimRight(), startsWith('原文一'));
         expect(ctrl.pages.last.trimRight(), endsWith('\u200B译文四\u200B'));
+      });
+    });
+
+    testWidgets('paginate 把页源文本与注释交给视图分页器并保存结果', (tester) async {
+      withCleanup(() {
+        const text = ChineseText(
+          id: 8,
+          title: 'inject',
+          author: 'a',
+          dynasty: '唐',
+          content: '原文内容',
+        );
+        ctrl.loadText(text, annotations: const {1: '注'});
+        String? receivedContent;
+        Map<int, String>? receivedAnnotations;
+        ctrl.paginate((content, annotations) {
+          receivedContent = content;
+          receivedAnnotations = annotations;
+          return const ReadingPagination(
+            pages: ['第一页', '第二页'],
+            pageStartsInTranslation: [false, true],
+          );
+        });
+        expect(receivedContent, '原文内容');
+        expect(receivedAnnotations, {1: '注'});
+        expect(ctrl.pages, ['第一页', '第二页']);
+        expect(ctrl.pageStartsInTranslation, [false, true]);
+
+        ctrl.nextPage();
+        expect(ctrl.currentPage, 1);
+        // 重分页后页数变少，当前页收敛到新末页。
+        ctrl.paginate((_, __) => const ReadingPagination(
+              pages: ['仅一页'],
+              pageStartsInTranslation: [true],
+            ));
+        expect(ctrl.currentPage, 0);
+        expect(ctrl.pages, ['仅一页']);
+        expect(ctrl.pageStartsInTranslation, [true]);
+      });
+    });
+
+    testWidgets('译文模式下 paginate 把交错文本交给分页器', (tester) async {
+      withCleanup(() {
+        const text = ChineseText(
+          id: 9,
+          title: 'trans',
+          author: 'a',
+          dynasty: '唐',
+          content: '原文一\n\n原文二',
+        );
+        ctrl.loadText(
+          text,
+          translation: '译文一\n\n译文二',
+          showTranslation: true,
+        );
+        String? received;
+        ctrl.paginate((content, _) {
+          received = content;
+          return const ReadingPagination(pages: ['页']);
+        });
+        expect(received, contains('\u200B译文一\u200B'));
+      });
+    });
+
+    testWidgets('paginate 单页兜底不覆盖上次页首译文状态', (tester) async {
+      withCleanup(() {
+        const text = ChineseText(
+          id: 10,
+          title: 'fallback',
+          author: 'a',
+          dynasty: '唐',
+          content: '原文',
+        );
+        ctrl.loadText(text);
+        ctrl.paginate((_, __) => const ReadingPagination(
+              pages: ['页一', '页二'],
+              pageStartsInTranslation: [false, true],
+            ));
+        expect(ctrl.pageStartsInTranslation, [false, true]);
+        ctrl.paginate((_, __) => const ReadingPagination(pages: ['整页']));
+        expect(ctrl.pages, ['整页']);
+        expect(ctrl.pageStartsInTranslation, [false, true],
+            reason: '单页兜底未重新切页，沿用旧页首状态');
       });
     });
   });

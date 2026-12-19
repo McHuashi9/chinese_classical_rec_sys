@@ -10,6 +10,7 @@ import 'package:chinese_classical_rec_sys/state/reading_controller.dart';
 import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/reading_frame.dart';
+import 'package:chinese_classical_rec_sys/widgets/reading_paginator.dart';
 
 /// 只读原文视图：供答题页“原文”用途内嵌使用，不走独立路由。
 ///
@@ -125,12 +126,15 @@ class _OriginalTextViewState extends State<OriginalTextView> {
               onToggleTranslation: () =>
                   controller.setShowTranslation(!controller.showTranslation),
               onPaginate: (w, h) => controller.paginate(
-                w.toDouble(),
-                h.toDouble(),
-                AppTheme.screenSizeForWidth(MediaQuery.sizeOf(context).width),
-                fontScale,
-                isDark,
-                accentColor: context.accent,
+                buildReadingPaginator(
+                  pageWidth: w.toDouble(),
+                  pageHeight: h.toDouble(),
+                  screenSize: AppTheme.screenSizeForWidth(
+                      MediaQuery.sizeOf(context).width),
+                  fontScale: fontScale,
+                  isDark: isDark,
+                  accentColor: context.accent,
+                ),
               ),
               onNextPage: controller.nextPage,
               onPrevPage: controller.prevPage,

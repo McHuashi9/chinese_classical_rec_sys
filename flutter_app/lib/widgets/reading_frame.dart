@@ -6,8 +6,8 @@ import 'package:chinese_classical_rec_sys/models/reading_view_data.dart';
 import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/engine/algorithm_constants.dart';
-import 'package:chinese_classical_rec_sys/engine/annotation_parser.dart';
 import 'package:chinese_classical_rec_sys/widgets/annotation_popup.dart';
+import 'package:chinese_classical_rec_sys/widgets/annotated_text_builder.dart';
 
 class ReadingFrame extends StatefulWidget {
   final ReadingViewData viewData;

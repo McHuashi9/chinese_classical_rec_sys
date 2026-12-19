@@ -15,8 +15,10 @@ import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
 import 'package:chinese_classical_rec_sys/engine/algorithm_constants.dart';
 import 'package:chinese_classical_rec_sys/engine/annotation_parser.dart';
 import 'package:chinese_classical_rec_sys/engine/one_shot_guide.dart';
+import 'package:chinese_classical_rec_sys/widgets/annotated_text_builder.dart';
 import 'package:chinese_classical_rec_sys/widgets/dialogs.dart';
 import 'package:chinese_classical_rec_sys/widgets/reading_frame.dart';
+import 'package:chinese_classical_rec_sys/widgets/reading_paginator.dart';
 import 'package:chinese_classical_rec_sys/widgets/init_tutorial_overlay.dart';
 import 'package:chinese_classical_rec_sys/widgets/spotlight_overlay.dart';
 
@@ -607,12 +609,15 @@ class _InitReadingPageState extends State<InitReadingPage> {
                 onToggleTranslation: () => _readingCtrl
                     .setShowTranslation(!_readingCtrl.showTranslation),
                 onPaginate: (w, h) => _readingCtrl.paginate(
-                  w.toDouble(),
-                  h.toDouble(),
-                  AppTheme.screenSizeForWidth(MediaQuery.sizeOf(context).width),
-                  fontScale,
-                  isDark,
-                  accentColor: context.accent,
+                  buildReadingPaginator(
+                    pageWidth: w.toDouble(),
+                    pageHeight: h.toDouble(),
+                    screenSize: AppTheme.screenSizeForWidth(
+                        MediaQuery.sizeOf(context).width),
+                    fontScale: fontScale,
+                    isDark: isDark,
+                    accentColor: context.accent,
+                  ),
                 ),
                 onNextPage: _readingCtrl.nextPage,
                 onPrevPage: _readingCtrl.prevPage,
