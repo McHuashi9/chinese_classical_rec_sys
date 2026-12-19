@@ -21,7 +21,8 @@ struct ReviewItem {
 /**
  * @brief 错题复习队列数据访问
  *
- * review_items 的 WHERE 片段在本仓储内单源生成，到期列表、到期计数与总数共用同一口径。
+ * review_items 的 WHERE 片段在本仓储内单源生成；到期列表、到期计数、错题总数与单篇现役错题数
+ * 共用悬空过滤口径（前三者另受到期/篇过滤）。
  *
  * **悬空过滤作为可开关策略**：内容库删题后 review_items 会留下引用已不存在 question_id 的
  * 条目（db_replace 合并内容库后尤其明显）→ 默认开启过滤。questions 表存在性按未限定 SQL 的
@@ -46,7 +47,12 @@ public:
     /** @brief 当前用户错题总数（含未到期）；true=成功（out 可为 0），false=查询失败 */
     bool totalCount(int userId, int textId, int& out);
 
-    /** @brief 指定文章现役错题数；true=成功（out 可为 0），false=查询失败 */
+    /**
+     * @brief 指定文章现役错题数（含未到期）
+     *
+     * 与到期列表/到期数/错题总数共用悬空过滤口径：受 danglingFilter 开关与 questions 表
+     * 可解析性影响，不受到期边界影响。true=成功（out 可为 0），false=查询失败。
+     */
     bool itemCountForText(int userId, int textId, int& out);
 
     /**
@@ -68,7 +74,7 @@ private:
     /** questions 表是否可被未限定 SQL 解析到（main / temp / 各 ATTACH 库，含 content） */
     bool questionsTableExists() const;
 
-    /** 悬空过滤后缀：开关开启且 questions 表可解析时生效（单源，三处查询共用） */
+    /** 悬空过滤后缀：开关开启且 questions 表可解析时生效（单源，四处查询共用） */
     std::string danglingSuffix() const;
 
     DatabaseManager* db;

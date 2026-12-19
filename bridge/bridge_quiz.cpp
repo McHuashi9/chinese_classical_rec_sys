@@ -417,8 +417,9 @@ extern "C" CHINESE_CORE_EXPORT int quiz_get_questions_by_ids(const int* ids, int
     });
 }
 
-// 文章测验摘要：总题数/已答数/错题数（review_items 现役错题）一次查询。
-// 文章不存在返回 BRIDGE_ERR_TEXT；out 指针可空（跳过对应统计）
+// 文章测验摘要：总题数/已答数/错题数一次查询。错题数 = 该篇现役错题数（含未到期，过滤悬空，
+// 与复习列表/到期数/错题总数同口径）；已答数仍按 quiz_attempts 统计，不随内容库删题回落
+// （退休题仍计入已答是已记录限制）。文章不存在返回 BRIDGE_ERR_TEXT；out 指针可空（跳过对应统计）
 extern "C" CHINESE_CORE_EXPORT int quiz_get_attempt_summary(int text_id, int* total,
                                                             int* answered, int* wrong)
 {

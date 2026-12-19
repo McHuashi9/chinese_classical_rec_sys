@@ -433,7 +433,7 @@ bool UserRepository::createProfile(const std::string& name, int& outId) {
     if (!profileCountOk(db, count)) {
         ok = false;
     } else if (count >= kMaxProfiles) {
-        LOG_WARN("createProfile 已达上限 {} 个档案，拒绝创建 {}", kMaxProfiles, name);
+        LOG_WARN("createProfile 已达上限 {} 个档案，拒绝创建", kMaxProfiles);
         ok = false;
     }
     // 未删除档案同名拒绝（软删档案名可复用）
@@ -442,7 +442,7 @@ bool UserRepository::createProfile(const std::string& name, int& outId) {
         if (!profileNameAvailable(db, name, available)) {
             ok = false;  // 查询失败：与旧 prepare 失败一致，不并进“重名拒绝”
         } else if (!available) {
-            LOG_WARN("createProfile 重名拒绝: {}", name);
+            LOG_WARN("createProfile 重名拒绝");
             ok = false;
         }
     }
@@ -676,7 +676,7 @@ bool UserRepository::createProfileInherit(const std::string& name, int sourceId,
     // 该合并只保留在调用点，helper 保持中性（返回是否查询成功）。
     int count = 0;
     if (!profileCountOk(db, count) || count >= kMaxProfiles) {
-        LOG_WARN("createProfileInherit 已达上限 {} 个档案，拒绝创建 {}", kMaxProfiles, name);
+        LOG_WARN("createProfileInherit 已达上限 {} 个档案，拒绝创建", kMaxProfiles);
         ok = false;
     }
     if (ok) {
@@ -684,7 +684,7 @@ bool UserRepository::createProfileInherit(const std::string& name, int sourceId,
         if (!profileNameAvailable(db, name, available)) {
             ok = false;
         } else if (!available) {
-            LOG_WARN("createProfileInherit 重名拒绝: {}", name);
+            LOG_WARN("createProfileInherit 重名拒绝");
             ok = false;
         }
     }

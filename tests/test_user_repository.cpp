@@ -8,10 +8,13 @@
 #include "database/ReadingHistoryRepository.h"
 #include "database/UserRepository.h"
 #include "models/User.h"
+#include "utils/Logger.h"
 
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,37 @@ std::string workDir(const std::string& tag)
     std::error_code ec;
     fs::create_directories(dir, ec);
     return dir;
+}
+
+// 日志脱敏用例专用：把 Logger 单例切到独立的临时日志目录，析构时 reset 并清理。
+class ScopedLoggerDir {
+public:
+    explicit ScopedLoggerDir(const std::string& tag) : dir_(workDir(tag) + "/logs")
+    {
+        Logger::getInstance().resetForTest();
+        std::error_code ec;
+        fs::remove_all(dir_, ec);
+    }
+    ~ScopedLoggerDir()
+    {
+        Logger::getInstance().resetForTest();
+        std::error_code ec;
+        fs::remove_all(dir_, ec);
+    }
+    ScopedLoggerDir(const ScopedLoggerDir&) = delete;
+    ScopedLoggerDir& operator=(const ScopedLoggerDir&) = delete;
+
+    bool init() { return Logger::getInstance().init(dir_); }
+    std::string logPath() const { return dir_ + "/app.log"; }
+
+private:
+    std::string dir_;
+};
+
+std::string readTextFile(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
 User makeDistinctUser()
@@ -302,4 +336,60 @@ TEST_CASE("UserRepository::isInitialized：无行/未初始化/已初始化/查�
         REQUIRE(repo.isInitialized(inheritId, initialized));
         REQUIRE(initialized);
     }
+}
+
+TEST_CASE("UserRepository：档案名失败日志脱敏（不输出档案名内容）",
+          "[repository][user][logger]") {
+    ScopedLoggerDir loggerDir("profile_log_redact");
+    REQUIRE(loggerDir.init());
+
+    DatabaseManager db;
+    REQUIRE(db.open(":memory:"));
+    UserRepository repo(&db);
+    REQUIRE(repo.initTable());
+    // 档案继承会复制各历史表，按真实启动顺序建齐用户域表
+    ReadingHistoryRepository historyRepo(&db);
+    LearningIncrementRepository incrementRepo(&db);
+    REQUIRE(historyRepo.initTable());
+    REQUIRE(incrementRepo.initTable());
+
+    const std::string dupName = "重名探针_Alpha_7f3a";
+    const std::string dupInheritName = "继承重名探针_Beta_8b4c";
+    const std::string limitName = "超限探针_Gamma_9c5d";
+    const std::string limitInheritName = "继承超限探针_Delta_0e6f";
+
+    int outId = 0;
+    // createProfile 重名拒绝
+    REQUIRE(repo.createProfile(dupName, outId));
+    REQUIRE_FALSE(repo.createProfile(dupName, outId));
+
+    // createProfileInherit 重名拒绝（源档案先初始化；同名档案先存在）
+    int sourceId = 0;
+    REQUIRE(repo.createProfile("日志源档案", sourceId));
+    REQUIRE(repo.setInitialized(sourceId));
+    REQUIRE(repo.createProfile(dupInheritName, outId));
+    REQUIRE_FALSE(repo.createProfileInherit(dupInheritName, sourceId, outId));
+
+    // 补满到上限：createProfile / createProfileInherit 均触发上限拒绝
+    int profileCount = 3;
+    while (profileCount < kMaxProfiles) {
+        REQUIRE(repo.createProfile("填充档案_" + std::to_string(profileCount), outId));
+        ++profileCount;
+    }
+    REQUIRE_FALSE(repo.createProfile(limitName, outId));
+    REQUIRE_FALSE(repo.createProfileInherit(limitInheritName, sourceId, outId));
+
+    // WARN 及以上级别写入即 flush，可直接读日志文件
+    const std::string log = readTextFile(loggerDir.logPath());
+    REQUIRE_FALSE(log.empty());
+    REQUIRE(log.find("createProfile 重名拒绝") != std::string::npos);
+    REQUIRE(log.find("createProfileInherit 重名拒绝") != std::string::npos);
+    REQUIRE(log.find("createProfile 已达上限") != std::string::npos);
+    REQUIRE(log.find("createProfileInherit 已达上限") != std::string::npos);
+    // 档案名内容不得进入日志
+    REQUIRE(log.find(dupName) == std::string::npos);
+    REQUIRE(log.find(dupInheritName) == std::string::npos);
+    REQUIRE(log.find(limitName) == std::string::npos);
+    REQUIRE(log.find(limitInheritName) == std::string::npos);
+    REQUIRE(log.find("填充档案") == std::string::npos);
 }

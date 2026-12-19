@@ -1044,6 +1044,9 @@ TEST_CASE("bridge - 内容库删题后悬空错题被复习队列隐藏（双库
     REQUIRE(items[0].question_id == qid);
     REQUIRE(quiz_get_due_review_count(0) == 1);
     REQUIRE(quiz_get_review_count(0) == 1);
+    int totalBefore = -1, answeredBefore = -1, wrongBefore = -1;
+    REQUIRE(quiz_get_attempt_summary(1, &totalBefore, &answeredBefore, &wrongBefore) == BRIDGE_OK);
+    REQUIRE(wrongBefore == 1);
 
     // 新内容库：删掉该题（其余表结构与 6 个初始化 q_key 不变）
     const std::string newContent =
@@ -1064,6 +1067,12 @@ TEST_CASE("bridge - 内容库删题后悬空错题被复习队列隐藏（双库
     REQUIRE(quiz_get_review_items(0, items, 8) == 0);
     REQUIRE(quiz_get_due_review_count(0) == 0);
     REQUIRE(quiz_get_review_count(0) == 0);
+    // 摘要错题数与复习队列同口径（过滤悬空）；已答仍统计 quiz_attempts（含退休题，已记录限制）
+    int totalAfter = -1, answeredAfter = -1, wrongAfter = -1;
+    REQUIRE(quiz_get_attempt_summary(1, &totalAfter, &answeredAfter, &wrongAfter) == BRIDGE_OK);
+    REQUIRE(totalAfter == totalBefore - 1);
+    REQUIRE(answeredAfter == answeredBefore);
+    REQUIRE(wrongAfter == 0);
     // 内容库确实已删该题：按 id 取题通道也取不到
     const int ids[1] = {qid};
     QuestionData rq[1];
@@ -1171,6 +1180,82 @@ TEST_CASE("bridge - text 定长输出 UTF-8 安全截断（不劈字/恰好占�
     REQUIRE(std::string(trans) == translation);
     REQUIRE(text_get_translation(1, trans, 1) == BRIDGE_OK);
     REQUIRE(trans[0] == '\0');
+
+    db_close();
+}
+
+TEST_CASE("bridge - fillQuestionRow 定长字段 UTF-8 安全截断（不劈字/恰好占满）", "[bridge]") {
+    db_close();
+    const auto [work, userPath] = quizWorkDb("question_utf8_bounds");
+    const std::string wen = "文";
+    const std::string eacute = "é";  // 2 字节 UTF-8
+    const int customId = 100001;
+
+    const std::string qType = "a" + repeatUtf8(wen, 5);                 // 16 → 可用 15 → 13
+    const std::string stem = "a" + repeatUtf8(wen, 342);                // 1027 → 可用 1023 → 1021
+    const std::string opt0 = repeatUtf8(wen, 170) + "a";                // 511 恰好占满
+    const std::string opt1 = "a" + repeatUtf8(wen, 170);                // 511 恰好占满
+    const std::string opt2 = repeatUtf8(wen, 169) + "ab" + wen;         // 512 → 509
+    const std::string opt3 = repeatUtf8(eacute, 255) + "a";             // 511 恰好占满
+    const std::string explanation = repeatUtf8(wen, 681) + "ab" + wen;  // 2048 → 2045
+    const std::string context = repeatUtf8(wen, 340) + "ab" + wen;      // 1025 → 1022
+    const std::string options = "[\"" + opt0 + "\",\"" + opt1 + "\",\"" + opt2 +
+                                "\",\"" + opt3 + "\"]";
+    {
+        DatabaseManager db;
+        REQUIRE(db.open(work));
+        REQUIRE(db.executeSQL(
+            "INSERT INTO questions (id, text_id, seq, q_key, q_type, stem, options, dims, "
+            "answer_index, explanation, difficulty, context, mark_start, mark_len) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            std::vector<SqlParam>{customId, 1, 1000000, std::string("utf8_qkey_probe"), qType, stem,
+                                  options, std::string("3,4,9"), 1, explanation, 0.5, context,
+                                  0, 2}));
+    }
+    REQUIRE(db_open(work.c_str(), userPath.c_str()) == BRIDGE_OK);
+    initDefaultProfile();
+
+    std::vector<QuestionData> questions(16);
+    const int n = question_get_by_text(1, questions.data(), static_cast<int>(questions.size()), nullptr);
+    REQUIRE(n > 0);
+    const QuestionData* found = nullptr;
+    for (int i = 0; i < n; i++) {
+        if (questions[i].id == customId) found = &questions[i];
+    }
+    REQUIRE(found != nullptr);
+
+    // q_type 可用 15 字节："a" + 4 汉字 = 13
+    REQUIRE(std::string(found->q_type) == "a" + repeatUtf8(wen, 4));
+    REQUIRE(bridge_utf8::isValidUtf8(found->q_type));
+    // stem 可用 1023 字节："a" + 340 汉字 = 1021
+    REQUIRE(std::string(found->stem) == "a" + repeatUtf8(wen, 340));
+    REQUIRE(std::strlen(found->stem) == 1021);
+    REQUIRE(bridge_utf8::isValidUtf8(found->stem));
+    // options 各 512 字节缓冲（可用 511）：前两个恰好占满，第三个回退，第四个 2 字节字符恰好占满
+    REQUIRE(std::string(found->options[0]) == opt0);
+    REQUIRE(std::strlen(found->options[0]) == 511);
+    REQUIRE(std::string(found->options[1]) == opt1);
+    REQUIRE(std::strlen(found->options[1]) == 511);
+    REQUIRE(std::string(found->options[2]) == repeatUtf8(wen, 169) + "ab");
+    REQUIRE(std::strlen(found->options[2]) == 509);
+    REQUIRE(std::string(found->options[3]) == opt3);
+    REQUIRE(std::strlen(found->options[3]) == 511);
+    for (int i = 0; i < 4; i++) REQUIRE(bridge_utf8::isValidUtf8(found->options[i]));
+    // explanation 可用 2047 字节：681 汉字 + "ab" = 2045
+    REQUIRE(std::string(found->explanation) == repeatUtf8(wen, 681) + "ab");
+    REQUIRE(std::strlen(found->explanation) == 2045);
+    REQUIRE(bridge_utf8::isValidUtf8(found->explanation));
+    // context 可用 1023 字节：340 汉字 + "ab" = 1022
+    REQUIRE(std::string(found->context) == repeatUtf8(wen, 340) + "ab");
+    REQUIRE(std::strlen(found->context) == 1022);
+    REQUIRE(bridge_utf8::isValidUtf8(found->context));
+
+    // 非文本字段照常回填
+    REQUIRE(found->text_id == 1);
+    REQUIRE(std::string(found->dims) == "3,4,9");
+    REQUIRE(found->difficulty == Catch::Approx(0.5));
+    REQUIRE(found->mark_start == 0);
+    REQUIRE(found->mark_len == 2);
 
     db_close();
 }

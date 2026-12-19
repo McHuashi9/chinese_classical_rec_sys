@@ -2,7 +2,7 @@
 #define BRIDGE_INTERNAL_H
 
 // bridge/ 内部分域头：承载 8 个域文件共享的
-//   EngineState / S() / g_mtx / 共享 helper 声明 / SqlTransaction / 7 条 ABI static_assert。
+//   EngineState / S() / g_mtx / 共享 helper 声明 / SqlTransaction / 结构与维度 static_assert。
 //
 // ⚠ 本头与 bridge_shared.cpp 必须留在 `chinese_core` target（CXX_VISIBILITY_PRESET hidden）内：
 // 一旦把这些共享实现下沉到 src/，会以默认可见性泄漏新的 _Z* 符号，破坏 ABI 自检
@@ -62,11 +62,11 @@ EngineState& S();
 /** FFI 出口互斥锁（定义于 bridge_shared.cpp） */
 extern std::mutex g_mtx;
 
-// ─── C ABI 结构尺寸断言 ─────────────────────────────────────────────────────────
+// ─── C ABI 结构尺寸与维度断言 ───────────────────────────────────────────────────
 //
 // 与 Dart @Packed(1) 布局保持一致（一旦 pack 丢失会静默错位）。
-// 7 个结构全覆盖（Dart 侧见 flutter_app/test/engine/c_types_layout_test.dart 的 sizeOf 断言）。
-// 8 个域 TU 各校验一次。
+// 7 个结构尺寸全覆盖（Dart 侧见 flutter_app/test/engine/c_types_layout_test.dart 的 sizeOf 断言），
+// 另有 4 条 C ABI 定长数组长度与 kNumDims 绑定；8 个域 TU 各校验一次。
 static_assert(sizeof(UserData) == 216, "UserData ABI 尺寸不符，检查 #pragma pack");
 static_assert(sizeof(TextInfo) == 516, "TextInfo ABI 尺寸不符，检查 #pragma pack");
 static_assert(sizeof(TextDetail) == 68184, "TextDetail ABI 尺寸不符，检查 #pragma pack");

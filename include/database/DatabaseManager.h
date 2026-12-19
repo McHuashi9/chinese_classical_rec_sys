@@ -78,6 +78,9 @@ public:
 
     /**
      * @brief 执行带参数的 SQL 语句（使用预处理语句，防止 SQL 注入）
+     *
+     * 仅用于非返回行语句（INSERT/UPDATE/DELETE/DDL 等）；返回结果集的语句请用 queryRows
+     * （本重载只 step 一次，遇 SQLITE_ROW 按失败处理）。
      * @param sql SQL 语句，使用 ? 作为占位符
      * @param params 参数列表（按顺序绑定）
      * @return true 成功，false 失败
@@ -86,6 +89,8 @@ public:
 
     /**
      * @brief 执行带参数的 SQL 语句（REAL 类型参数）
+     *
+     * 仅用于非返回行语句；返回结果集的语句请用 queryRows（语义同字符串参数重载）。
      * @param sql SQL 语句，使用 ? 作为占位符
      * @param params 参数列表（按顺序绑定，REAL 类型）
      * @return true 成功，false 失败
@@ -94,6 +99,8 @@ public:
 
     /**
      * @brief 执行带参数的 SQL 语句（混合类型参数）
+     *
+     * 仅用于非返回行语句；返回结果集的语句请用 queryRows（语义同 SqlParam 重载）。
      * @param sql SQL 语句，使用 ? 作为占位符
      * @param textParams 文本参数（按顺序绑定）
      * @param realParams REAL 参数（接在文本参数之后绑定）
@@ -105,6 +112,8 @@ public:
 
     /**
      * @brief 执行带参数的 SQL 语句（混合类型参数，按顺序绑定）
+     *
+     * 仅用于非返回行语句；只 step 一次并要求 SQLITE_DONE，返回结果集的语句请用 queryRows。
      * @param sql SQL 语句，使用 ? 作为占位符
      * @param params 参数列表，按 SQL 中出现顺序绑定
      * @return true 成功，false 失败

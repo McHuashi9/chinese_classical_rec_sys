@@ -9,7 +9,7 @@ using dbschema::tableExistsInAnySchema;
 
 namespace {
 
-// review_items 过滤子句的单源形状（三处查询共用）：
+// review_items 过滤子句的单源形状（四处查询共用：到期列表/到期数/错题总数/单篇现役错题数）：
 //   user_id = ? [AND next_review_at <= ?] AND (? = 0 OR text_id = ?) [悬空过滤]
 // 参数顺序：user_id → [now] → text_id → text_id → [LIMIT]
 const char* kReviewWhereBase = " FROM review_items WHERE user_id = ?";
@@ -102,10 +102,12 @@ bool ReviewRepository::itemCountForText(int userId, int textId, int& out)
     out = 0;
     if (!db || !db->getConnection()) return false;
 
-    // 与原 quiz_get_attempt_summary 的 wrong 通道一致：按 text_id + user_id，不加悬空过滤/到期过滤
+    // 该篇现役错题数（含未到期）：沿用到期/总数同一悬空过滤口径（受开关与 questions 可解析性影响），
+    // 不加到期边界过滤
+    const std::string sql =
+        std::string("SELECT COUNT(*) AS cnt") + kReviewWhereBase + kReviewWhereText + danglingSuffix();
     std::vector<Row> rows;
-    if (!db->queryRows("SELECT COUNT(*) AS cnt FROM review_items WHERE text_id = ? AND user_id = ?",
-                       std::vector<SqlParam>{textId, userId}, rows) ||
+    if (!db->queryRows(sql, std::vector<SqlParam>{userId, textId, textId}, rows) ||
         rows.empty()) {
         LOG_ERROR("bridge: quiz_get_attempt_summary wrong 查询失败: {}",
                   db ? db->getLastError() : "db unavailable");

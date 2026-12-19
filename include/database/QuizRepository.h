@@ -114,7 +114,12 @@ public:
     bool insertAttempt(int userId, int questionId, int textId, int correct, int isReview,
                        int isInit, int64_t answeredAt);
 
-    /** @brief 文章作答摘要：总题数 + 去重已答数（错题数归 ReviewRepository） */
+    /**
+     * @brief 文章作答摘要：总题数 + 去重已答数
+     *
+     * 已答数按 quiz_attempts 统计（不排除内容库已删除的退休题）；错题数归
+     * ReviewRepository::itemCountForText（现役、过滤悬空）。
+     */
     struct AttemptSummary {
         int total = 0;
         int answered = 0;

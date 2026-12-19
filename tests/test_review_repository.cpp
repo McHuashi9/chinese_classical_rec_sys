@@ -95,7 +95,8 @@ TEST_CASE("ReviewRepository：到期列表、到期数与总数同源、过滤/�
         REQUIRE(repo.totalCount(1, 0, count));
         REQUIRE(count == 4);
 
-        // 按篇过滤：到期/总数/现役计数口径不同（现役计数不含到期/悬空过滤）
+        // 按篇过滤：到期/总数/现役计数口径不同（该用例未建 questions 表 → 悬空过滤不生效；
+        // 现役计数不含到期过滤）
         REQUIRE(repo.listDue(1, 1, 150, 10, out));
         REQUIRE(out.size() == 1);
         REQUIRE(out[0].questionId == 1);
@@ -300,11 +301,15 @@ TEST_CASE("ReviewRepository：悬空过滤开关与 questions 表存在性", "[r
         REQUIRE(out.empty());
         REQUIRE(repo.totalCount(2, 0, count));
         REQUIRE(count == 0);
-        // 现役计数不套悬空过滤（与原 quiz_get_attempt_summary wrong 通道一致）
+        // 现役错题数与复习队列同口径：text3 的错题全部悬空 → 0；有效篇正常计数
+        REQUIRE(repo.itemCountForText(1, 1, count));
+        REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(1, 2, count));
+        REQUIRE(count == 1);
         REQUIRE(repo.itemCountForText(1, 3, count));
-        REQUIRE(count == 1);
+        REQUIRE(count == 0);
         REQUIRE(repo.itemCountForText(2, 3, count));
-        REQUIRE(count == 1);
+        REQUIRE(count == 0);
     }
 
     SECTION("关闭悬空过滤：可观察原始队列") {
@@ -324,6 +329,11 @@ TEST_CASE("ReviewRepository：悬空过滤开关与 questions 表存在性", "[r
         REQUIRE(repo.listDue(2, 0, 1000, 10, out));
         REQUIRE(out.size() == 1);
         REQUIRE(out[0].questionId == 99);
+        // 关闭开关后现役错题数也恢复为原始计数
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(2, 3, count));
+        REQUIRE(count == 1);
     }
 
     SECTION("main 与 ATTACH 均无 questions 表时悬空过滤不生效（默认开启）") {
@@ -336,6 +346,11 @@ TEST_CASE("ReviewRepository：悬空过滤开关与 questions 表存在性", "[r
         REQUIRE(count == 3);
         REQUIRE(repo.totalCount(1, 0, count));
         REQUIRE(count == 3);
+        // questions 表不可解析 → 悬空过滤不生效，现役错题数同样不过滤
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(2, 3, count));
+        REQUIRE(count == 1);
     }
 }
 
@@ -391,9 +406,15 @@ TEST_CASE("ReviewRepository：双库（main review_items + ATTACH content questi
         REQUIRE(out.empty());
         REQUIRE(repo.totalCount(2, 0, count));
         REQUIRE(count == 0);
-        // 现役计数（wrong 通道）不套悬空过滤
-        REQUIRE(repo.itemCountForText(1, 3, count));
+        // 现役错题数与复习队列同口径：有效篇计数、悬空篇（text3）计数为 0
+        REQUIRE(repo.itemCountForText(1, 1, count));
         REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(1, 2, count));
+        REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 0);
+        REQUIRE(repo.itemCountForText(2, 3, count));
+        REQUIRE(count == 0);
     }
 
     SECTION("关闭开关：原始队列含悬空条目") {
@@ -410,6 +431,10 @@ TEST_CASE("ReviewRepository：双库（main review_items + ATTACH content questi
         REQUIRE(repo.listDue(2, 0, 1000, 10, out));
         REQUIRE(out.size() == 1);
         REQUIRE(out[0].questionId == 99);
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 1);
+        REQUIRE(repo.itemCountForText(2, 3, count));
+        REQUIRE(count == 1);
     }
 
     SECTION("卸载 content 后 questions 不可解析：过滤退化为不生效") {
@@ -423,5 +448,7 @@ TEST_CASE("ReviewRepository：双库（main review_items + ATTACH content questi
         REQUIRE(count == 3);
         REQUIRE(repo.totalCount(1, 0, count));
         REQUIRE(count == 3);
+        REQUIRE(repo.itemCountForText(1, 3, count));
+        REQUIRE(count == 1);
     }
 }
