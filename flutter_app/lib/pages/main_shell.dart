@@ -117,7 +117,7 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
     await prefs.setString(kAnnouncementSeenIdKey, announcement.id);
   }
 
-  /// 节日入口：展示 [now] 当天命中的全部节日弹窗；内部不再读取系统时钟。
+  /// 节日入口：展示 [now] 当天命中的全部节日弹窗。
   Future<void> _maybeShowFestival(DateTime now) =>
       showFestivalDialogs(context, now);
 
@@ -489,8 +489,8 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
 
 /// 节日入口：按注入时间 [now] 依次展示当天命中的全部节日弹窗。
 ///
-/// 每个弹窗关闭后才展示下一个；[context] 不再 mounted 时立即停止，不再使用该
-/// BuildContext。[registry] 省略时使用内置节日注册表。
+/// 每个弹窗关闭后才展示下一个；[context] 未 mounted 时立即停止。
+/// [registry] 省略时使用内置节日注册表。
 Future<void> showFestivalDialogs(
   BuildContext context,
   DateTime now, {

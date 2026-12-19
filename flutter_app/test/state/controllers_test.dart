@@ -596,7 +596,7 @@ void main() {
       expect(texts[0].charCount, 1520);
       expect(texts[1].charCount, 200);
       expect(minReadTimeSeconds(texts[0].charCount), 608.0,
-          reason: '清单阈值按真实字数计算，不再落到 30s 兜底');
+          reason: '清单阈值按真实字数计算（1520 / 150 * 60 = 608s），不落到 30s 兜底');
       expect(repo.detailRequests, [41, 166]);
     });
 
@@ -631,7 +631,7 @@ void main() {
       expect(second[0].charCount, 1520);
     });
 
-    test('详情缺失时回退摘要并缓存，后续不再重复请求', () {
+    test('详情缺失时回退摘要并缓存，后续调用不重复请求', () {
       repo = _FakeTextRepository(const [summaryYan]);
       final coord = buildCoord();
 

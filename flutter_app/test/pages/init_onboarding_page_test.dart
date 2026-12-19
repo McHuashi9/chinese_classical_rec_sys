@@ -215,7 +215,7 @@ void main() {
     await tester.pumpWidget(wrap(const InitOnboardingPage()));
     await tester.pumpAndSettle();
 
-    // 清单显示真实所需时长（旧契约 charCount=0 时显示 30s 兜底）。
+    // 清单显示真实所需时长（charCount=0 时才会落到 30s 兜底）。
     expect(find.textContaining('未读 · 还需 60s'), findsOneWidget);
     expect(find.textContaining('30s'), findsNothing);
 

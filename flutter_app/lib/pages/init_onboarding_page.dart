@@ -213,7 +213,7 @@ class _InitOnboardingPageState extends State<InitOnboardingPage> {
     required bool showTutorial,
   }) async {
     final coord = context.read<AppCoordinator>();
-    // getInitTexts() 已按 id 补全文并缓存真实字数；仅摘要缺正文时回退拉详情。
+    // getInitTexts() 返回带正文与真实字数的详情；摘要缺正文时回退按 id 拉详情。
     final detail = text.content.isNotEmpty ? text : coord.getTextDetail(text.id);
     if (detail == null || detail.content.isEmpty) {
       if (mounted) {

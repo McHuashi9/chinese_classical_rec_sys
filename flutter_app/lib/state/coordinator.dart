@@ -116,8 +116,8 @@ class AppCoordinator {
 
   /// 强制初始化使用的两篇短文（按标题匹配；缺失时返回空列表）。
   ///
-  /// 按 id 拉取详情并缓存，返回值携带真实 `charCount`，使清单阈值与阅读页一致；
-  /// 详情读取失败时回退到列表摘要并同样缓存，避免重复 build 反复走 FFI。
+  /// 返回详情（含真实 `charCount` 与正文），使清单阈值与阅读页一致；详情不可用
+  /// 时回退到列表摘要。结果按 id 缓存，重复调用不重复请求详情。
   List<ChineseText> getInitTexts() {
     if (!isInitialized) return [];
     const titles = {'严先生祠堂记', '周郑交质'};
