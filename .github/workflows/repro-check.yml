@@ -17,8 +17,12 @@ on:
       - 'scripts/project/features.json'
       - 'scripts/project/check_questions_reproducible.sh'
       - 'scripts/project/check_content_db.py'
+      - 'scripts/project/export_question_id_map.py'
+      - 'scripts/project/question_semantic_map.py'
+      - 'scripts/project/question_semantic_map.json'
       - 'tests/python/test_init_data_transaction.py'
       - 'tests/python/test_pipeline_hygiene.py'
+      - 'tests/python/test_question_semantic_map.py'
       - 'articles/**'
       - '.github/workflows/repro-check.yml'
   workflow_dispatch:
@@ -43,6 +47,10 @@ jobs:
       - name: pipeline hygiene tests
         # 共享归一化固定 fixture、坏文件建库失败、重复 q_key/0 题非零退出
         run: python3 tests/python/test_pipeline_hygiene.py
+
+      - name: semantic map tests
+        # C′ 语义映射格式校验、remap 沿用旧 id、retired 不复用、失败不改目标库
+        run: python3 tests/python/test_question_semantic_map.py
 
       - name: Download latest data-* release
         id: data_release
