@@ -62,6 +62,11 @@ add_library(sqlite3_static STATIC
 target_include_directories(sqlite3_static PUBLIC
     ${CMAKE_SOURCE_DIR}/third_party/sqlite3
 )
+# Ubuntu 26.04（GCC 15）在 -O3 下对第三方 sqlite3.c 报 stringop-overread；
+# third_party 不参与本项目的“告警即错误”门禁，按编译器豁免该告警。
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(sqlite3_static PRIVATE -Wno-stringop-overread)
+endif()
 
 # ─── 核心逻辑静态库 ───────────────────────────────────────────────────────────
 file(GLOB_RECURSE LIB_SOURCES "src/*.cpp")
