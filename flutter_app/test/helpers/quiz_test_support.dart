@@ -196,7 +196,8 @@ Future<List<Question>> pumpQuiz(
 ///
 /// [seen] 写入 [kInitQuizGuideSeenKey] 模拟“引导已读”；[showGuide] 透传
 /// `QuizPage.showQuizGuide`（阅读教程第 4 步进入 → 强制展示第 5 步）。
-/// [answers] 为按篇模式的共享答案表；[inHost] 见 [pumpQuiz]。
+/// [answers] 为按篇模式的共享答案表，省略时用空表（初始化模式必须提供共享答案表）；
+/// [inHost] 见 [pumpQuiz]。
 /// 返回持有 owner 的 [UserController]（用完自动 dispose），供 `isInitialized` 断言。
 Future<UserController> pumpInitQuiz(
   WidgetTester tester, {
@@ -216,7 +217,7 @@ Future<UserController> pumpInitQuiz(
     articleTitle: '严先生祠堂记',
     height: 1200,
     isInitPart: true,
-    initAnswers: answers,
+    initAnswers: answers ?? <int, int?>{},
     showQuizGuide: showGuide,
     inHost: inHost,
     userCtrl: userCtrl,

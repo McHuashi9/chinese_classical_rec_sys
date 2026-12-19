@@ -16,6 +16,25 @@ void main() {
     expect(find.text('打开答题'), findsOneWidget);
   });
 
+  testWidgets('初始化按篇模式：共享答案表回填已选记录，改选写回共享表', (tester) async {
+    final answers = <int, int?>{100: 1, 101: null};
+    await pumpInitQuiz(tester, n: 2, seen: true, answers: answers);
+
+    // 初始选中态来自共享答案表（第 1 题已选 B）
+    final handle = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(find.text('选项2释义')),
+      isSemantics(isSelected: true, isButton: true),
+    );
+    handle.dispose();
+
+    // 改选写回共享表，覆盖旧值
+    await tester.tap(find.text('选项3释义'));
+    await tester.pump();
+    expect(answers[100], 2);
+    expect(answers[101], isNull);
+  });
+
   testWidgets('初始化按篇模式记录答案并返回，不调用 applyInit', (tester) async {
     final answers = <int, int?>{100: null, 101: null};
     final userCtrl = await pumpInitQuiz(

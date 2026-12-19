@@ -348,4 +348,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(tracker.disposeCount, 1);
   });
+
+  group('构造器不变量', () {
+    testWidgets('初始化按篇缺共享答案表：构造即断言失败', (tester) async {
+      expect(
+        () => QuizPage(
+          articleTitle: '岳阳楼记',
+          questions: fakeQuestions(1),
+          isInitPart: true,
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets('错题复习与初始化按篇互斥：构造即断言失败', (tester) async {
+      expect(
+        () => QuizPage(
+          articleTitle: '岳阳楼记',
+          questions: fakeQuestions(1),
+          isReview: true,
+          isInitPart: true,
+          initAnswers: <int, int?>{},
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets('共享答案表只用于初始化按篇：普通模式传入即断言失败', (tester) async {
+      expect(
+        () => QuizPage(
+          articleTitle: '岳阳楼记',
+          questions: fakeQuestions(1),
+          initAnswers: <int, int?>{},
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets('第 5 步引导只用于初始化按篇：普通模式开启即断言失败', (tester) async {
+      expect(
+        () => QuizPage(
+          articleTitle: '岳阳楼记',
+          questions: fakeQuestions(1),
+          showQuizGuide: true,
+        ),
+        throwsAssertionError,
+      );
+    });
+  });
 }

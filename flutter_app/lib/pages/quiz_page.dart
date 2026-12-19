@@ -14,9 +14,11 @@ import 'package:chinese_classical_rec_sys/widgets/init_quiz_guide_overlay.dart';
 import 'package:chinese_classical_rec_sys/widgets/original_text_view.dart';
 import 'package:chinese_classical_rec_sys/widgets/spotlight_overlay.dart';
 
-/// 文章题组答题页：一屏一题，末题提交（题组后统一判分，提交前可回改）
-/// [isReview] 错题复习模式：标题区分，提交走复习通道（不产生答题效应）
-/// [isInitPart] 初始化按篇模式：只记录答案并返回，不调用 user_init_apply。
+/// 文章题组答题页：一屏一题，末题提交（题组后统一判分，提交前可回改）。
+///
+/// 三种模式互斥：普通练习（默认）、错题复习（[isReview]）、初始化按篇
+/// （[isInitPart]）。初始化按篇只记录答案并返回，不调用 user_init_apply，
+/// 且必须传入共享答案表 [initAnswers]；[showQuizGuide] 只用于初始化按篇。
 /// [readingController] 从活动阅读进入时传入同一 ReadingController，供“原文”复用。
 class QuizPage extends StatefulWidget {
   final String articleTitle;
@@ -28,7 +30,7 @@ class QuizPage extends StatefulWidget {
   final bool showQuizGuide;
 
   /// 初始化按篇模式共享的答案表（questionId -> choice），选择时直接写入；
-  /// 传 null 时使用页内私有状态（普通/复习答题）。
+  /// 普通/复习答题为 null（页内私有状态）。
   final Map<int, int?>? initAnswers;
 
   /// 活动阅读会话（普通阅读为全局 ReadingController，初始化阅读为页内局部
@@ -44,7 +46,10 @@ class QuizPage extends StatefulWidget {
     this.showQuizGuide = false,
     this.initAnswers,
     this.readingController,
-  });
+  })  : assert(!(isReview && isInitPart), '错题复习与初始化按篇模式互斥'),
+        assert(!isInitPart || initAnswers != null, '初始化按篇模式必须提供共享答案表'),
+        assert(initAnswers == null || isInitPart, '共享答案表只用于初始化按篇模式'),
+        assert(!showQuizGuide || isInitPart, '第 5 步回看原文引导只用于初始化按篇模式');
 
   @override
   State<QuizPage> createState() => _QuizPageState();
@@ -93,9 +98,10 @@ class _QuizPageState extends State<QuizPage> {
     super.initState();
     // 定长作答数组：前进后退只移动指针，回改不丢后续答案
     _choices = List<int?>.filled(widget.questions.length, null);
-    if (widget.isInitPart && widget.initAnswers != null) {
+    final initAnswers = widget.initAnswers;
+    if (initAnswers != null) {
       for (var i = 0; i < widget.questions.length; i++) {
-        _choices[i] = widget.initAnswers![widget.questions[i].id];
+        _choices[i] = initAnswers[widget.questions[i].id];
       }
     }
     if (widget.isInitPart) {
@@ -129,8 +135,9 @@ class _QuizPageState extends State<QuizPage> {
 
   void _selectOption(int opt) {
     setState(() => _choices[_index] = opt);
-    if (widget.isInitPart && widget.initAnswers != null) {
-      widget.initAnswers![widget.questions[_index].id] = opt;
+    final initAnswers = widget.initAnswers;
+    if (initAnswers != null) {
+      initAnswers[widget.questions[_index].id] = opt;
     }
   }
 
