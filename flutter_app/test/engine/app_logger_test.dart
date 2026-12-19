@@ -241,5 +241,21 @@ void main() {
         '[main.dart:9]',
       );
     });
+
+    test('无列号栈帧可解析，org-dartlang-sdk 帧被跳过', () {
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      run (file:///home/dev/app/lib/file.dart:12)\n',
+        )),
+        '[file.dart:12]',
+      );
+      expect(
+        callSiteTagFromStack(StackTrace.fromString(
+          '#0      _log (org-dartlang-sdk:///sdk/lib/core/errors.dart:42:5)\n'
+          '#1      run (package:chinese_classical_rec_sys/engine/update_checker.dart:140:7)\n',
+        )),
+        '[update_checker.dart:140]',
+      );
+    });
   });
 }
