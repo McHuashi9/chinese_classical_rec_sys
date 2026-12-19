@@ -20,6 +20,9 @@ set(TEST_SOURCES
     test_utf8_copy.cpp
     test_user_repository.cpp
     test_learning_increment_repository.cpp
+    test_text_repository.cpp
+    test_reading_history_repository.cpp
+    test_review_repository.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_shared.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_lifecycle.cpp
     ${CMAKE_SOURCE_DIR}/bridge/bridge_user.cpp

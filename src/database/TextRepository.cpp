@@ -1,7 +1,6 @@
 #include "database/TextRepository.h"
 #include "utils/Logger.h"
 #include <sqlite3.h>
-#include <cstdlib>
 #include <unordered_map>
 #include <functional>
 #include <utility>
@@ -147,29 +146,10 @@ int TextRepository::getCount() {
         return 0;
     }
     
-    const char* sql = "SELECT COUNT(*) FROM classical_text;";
-    char* errMsg = nullptr;
-    int count = 0;
-    
-    auto callback = [](void* data, int argc, char** argv, char** azColName) -> int {
-        (void)azColName;
-        int* cnt = static_cast<int*>(data);
-        if (argc > 0 && argv[0]) {
-            *cnt = std::atoi(argv[0]);
-        }
-        return 0;
-    };
-    
-    // TODO(维护者): 裸 sqlite3_exec + C 回调，失败时 errMsg 可能为 nullptr，
-    // 下面的 LOG_ERROR(..., errMsg) 有空指针风险；改用 queryRows 后消除。
-    int rc = sqlite3_exec(db->getConnection(), sql, callback, &count, &errMsg);
-    
-    if (rc != SQLITE_OK) {
-        LOG_ERROR("查询古文数量失败: {}", errMsg);
-        sqlite3_free(errMsg);
+    std::vector<Row> rows;
+    if (!db->queryRows("SELECT COUNT(*) FROM classical_text;", rows) || rows.empty()) {
+        LOG_ERROR("查询古文数量失败: {}", db ? db->getLastError() : "db unavailable");
         return 0;
     }
-    
-    return count;
+    return static_cast<int>(rows[0].integer(0));
 }
-
