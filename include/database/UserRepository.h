@@ -100,8 +100,11 @@ public:
 
     /**
      * @brief 查询档案是否已完成强制初始化
+     * @param userId 档案 id
+     * @param initialized 成功时写入查询结果；无该行视为 false
+     * @return true = 查询成功（含无该行，此时 initialized=false）；false = 查询失败
      */
-    bool isInitialized(int userId);
+    bool isInitialized(int userId, bool& initialized);
 
     /**
      * @brief 将档案标记为已完成初始化

@@ -627,16 +627,17 @@ bool UserRepository::ensureProfileExists(int userId, const std::string& name) {
     return stmt.step() == SQLITE_DONE;
 }
 
-bool UserRepository::isInitialized(int userId) {
+bool UserRepository::isInitialized(int userId, bool& initialized) {
+    initialized = false;
     if (!db || !db->getConnection()) return false;
-    sqlite3* c = db->getConnection();
-    Statement stmt(c, "SELECT initialized FROM user WHERE id = ?;");
-    if (!stmt.ok()) return false;
-    if (!stmt.bind({userId})) return false;
-    if (stmt.step() != SQLITE_ROW) return false;
-    Row row;
-    stmt.readRow(row);
-    return row.integer("initialized") != 0;
+    std::vector<Row> rows;
+    if (!db->queryRows("SELECT initialized FROM user WHERE id = ?;",
+                       std::vector<SqlParam>{userId}, rows)) {
+        LOG_ERROR("查询档案初始化状态失败: {}", db->getLastError());
+        return false;
+    }
+    if (!rows.empty()) initialized = rows[0].integer("initialized") != 0;
+    return true;
 }
 
 bool UserRepository::setInitialized(int userId) {
@@ -690,20 +691,14 @@ bool UserRepository::createProfileInherit(const std::string& name, int sourceId,
     }
     // 且已完成初始化
     if (ok) {
-        Statement stmt(c, "SELECT initialized FROM user WHERE id = ?;");
-        if (!stmt.ok()) {
+        bool sourceInitialized = false;
+        if (!isInitialized(sourceId, sourceInitialized)) {
+            LOG_ERROR("createProfileInherit 源档案初始化状态查询失败 id={}: {}", sourceId,
+                      db->getLastError());
             ok = false;
-        } else if (!stmt.bind({sourceId})) {
+        } else if (!sourceInitialized) {
+            LOG_WARN("createProfileInherit 源档案未完成初始化 id={}", sourceId);
             ok = false;
-        } else {
-            Row row;
-            const bool hasRow = stmt.step() == SQLITE_ROW;
-            if (hasRow) stmt.readRow(row);
-            const bool initialized = hasRow && row.integer("initialized") != 0;
-            if (!initialized) {
-                LOG_WARN("createProfileInherit 源档案未完成初始化 id={}", sourceId);
-                ok = false;
-            }
         }
     }
 

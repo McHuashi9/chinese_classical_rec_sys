@@ -124,7 +124,13 @@ extern "C" CHINESE_CORE_EXPORT int user_is_initialized()
 {
     return bridge_guard(g_mtx, [&]() -> int {
     if (!S().initialized) return BRIDGE_ERR_NOT_INIT;
-    return S().userRepo->isInitialized(S().activeUserId) ? 1 : 0;
+    bool initialized = false;
+    if (!S().userRepo->isInitialized(S().activeUserId, initialized)) {
+        LOG_ERROR("bridge: user_is_initialized 查询失败: {}",
+                  S().db ? S().db->getLastError() : "db unavailable");
+        return BRIDGE_ERR_GENERIC;
+    }
+    return initialized ? 1 : 0;
     });
 }
 
@@ -159,7 +165,13 @@ extern "C" CHINESE_CORE_EXPORT int user_init_apply(const int* qids, const int* c
 {
     return bridge_guard(g_mtx, [&]() -> int {
     if (!S().initialized) return BRIDGE_ERR_NOT_INIT;
-    if (S().userRepo->isInitialized(S().activeUserId)) {
+    bool alreadyInitialized = false;
+    if (!S().userRepo->isInitialized(S().activeUserId, alreadyInitialized)) {
+        LOG_ERROR("bridge: user_init_apply 初始化状态查询失败: {}",
+                  S().db ? S().db->getLastError() : "db unavailable");
+        return BRIDGE_ERR_GENERIC;
+    }
+    if (alreadyInitialized) {
         LOG_WARN("bridge: user_init_apply 拒绝：当前档案已完成初始化，无补测");
         return BRIDGE_ERR_GENERIC;
     }

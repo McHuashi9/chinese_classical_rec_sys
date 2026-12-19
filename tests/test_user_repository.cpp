@@ -4,6 +4,8 @@
 
 #include "core/Config.h"
 #include "database/DatabaseManager.h"
+#include "database/LearningIncrementRepository.h"
+#include "database/ReadingHistoryRepository.h"
 #include "database/UserRepository.h"
 #include "models/User.h"
 
@@ -223,5 +225,81 @@ TEST_CASE("UserRepository::saveUser/getUser：last_read_time int64 往返与旧�
             REQUIRE(reopenedRepo.getUser(big, 2));
             REQUIRE(static_cast<int64_t>(big.getLastReadTime()) == bigTs);
         }
+    }
+}
+
+TEST_CASE("UserRepository::isInitialized：无行/未初始化/已初始化/查询失败可区分",
+          "[repository][user]") {
+    SECTION("表未建立：查询失败返回 false") {
+        DatabaseManager db;
+        REQUIRE(db.open(":memory:"));
+        UserRepository repo(&db);
+        bool initialized = true;
+        REQUIRE_FALSE(repo.isInitialized(1, initialized));
+        REQUIRE_FALSE(initialized);
+    }
+
+    SECTION("查询失败：缺列或连接未打开返回 false") {
+        DatabaseManager brokenDb;
+        REQUIRE(brokenDb.open(":memory:"));
+        REQUIRE(brokenDb.executeSQL("CREATE TABLE user (id INTEGER PRIMARY KEY);"));
+        UserRepository brokenRepo(&brokenDb);
+        bool initialized = true;
+        REQUIRE_FALSE(brokenRepo.isInitialized(1, initialized));
+        REQUIRE_FALSE(initialized);
+
+        DatabaseManager closedDb;
+        UserRepository closedRepo(&closedDb);
+        initialized = true;
+        REQUIRE_FALSE(closedRepo.isInitialized(1, initialized));
+        REQUIRE_FALSE(initialized);
+    }
+
+    DatabaseManager db;
+    REQUIRE(db.open(":memory:"));
+    UserRepository repo(&db);
+    REQUIRE(repo.initTable());
+    // 档案继承会复制各历史表，测试按真实启动顺序建齐用户域表
+    ReadingHistoryRepository historyRepo(&db);
+    LearningIncrementRepository incrementRepo(&db);
+    REQUIRE(historyRepo.initTable());
+    REQUIRE(incrementRepo.initTable());
+
+    SECTION("无该行：查询成功且 initialized=false（空集不是失败）") {
+        bool initialized = true;
+        REQUIRE(repo.isInitialized(999, initialized));
+        REQUIRE_FALSE(initialized);
+    }
+
+    SECTION("行存在但 initialized=0 → 成功且 false；setInitialized 后 true") {
+        REQUIRE(repo.saveUser(User{}, 1));
+        bool initialized = true;
+        REQUIRE(repo.isInitialized(1, initialized));
+        REQUIRE_FALSE(initialized);
+        REQUIRE(repo.setInitialized(1));
+        REQUIRE(repo.isInitialized(1, initialized));
+        REQUIRE(initialized);
+        // 非 0 值（历史脏值）按已初始化处理
+        REQUIRE(db.executeSQL("UPDATE user SET initialized = 2 WHERE id = 1;"));
+        initialized = false;
+        REQUIRE(repo.isInitialized(1, initialized));
+        REQUIRE(initialized);
+    }
+
+    SECTION("createProfileInherit：源档案未初始化拒绝，初始化后成功且新档案已初始化") {
+        int sourceId = 0;
+        REQUIRE(repo.createProfile("源档案", sourceId));
+        REQUIRE(sourceId > 0);
+        int inheritId = 0;
+        REQUIRE_FALSE(repo.createProfileInherit("继承档案", sourceId, inheritId));
+        bool initialized = true;
+        REQUIRE(repo.isInitialized(sourceId, initialized));
+        REQUIRE_FALSE(initialized);
+        REQUIRE(repo.setInitialized(sourceId));
+        REQUIRE(repo.createProfileInherit("继承档案", sourceId, inheritId));
+        REQUIRE(inheritId > sourceId);
+        initialized = false;
+        REQUIRE(repo.isInitialized(inheritId, initialized));
+        REQUIRE(initialized);
     }
 }

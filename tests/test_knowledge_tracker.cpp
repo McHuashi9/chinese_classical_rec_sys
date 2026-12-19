@@ -31,12 +31,20 @@ struct KTFixture {
     }
 };
 
+// getIncrementCount 的 bool + 出参契约：断言查询成功并返回计数（空集为 0，不混同查询失败）
+int incrementCount(LearningIncrementRepository& repo, int userId = USER_ID)
+{
+    int count = -1;
+    REQUIRE(repo.getIncrementCount(userId, count));
+    return count;
+}
+
 TEST_CASE_METHOD(KTFixture, "applyReadEffect", "[tracker]") {
     SECTION("阅读时间不足") {
         tracker.applyReadEffect(user, text, 10.0, now);
         for (int j = 0; j < 10; j++)
             REQUIRE(std::abs(user.getAbility(j) - 0.3) < EPS);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 
     SECTION("正常阅读") {
@@ -51,7 +59,7 @@ TEST_CASE_METHOD(KTFixture, "applyReadEffect", "[tracker]") {
         double delta = eta_t * g_j * (1.0 - 0.3);
         double expected = 0.3 + delta;
         REQUIRE(std::abs(u_j - expected) < EPS);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 10);
+        REQUIRE(incrementCount(repo) == 10);
     }
 
     SECTION("已达上限不增长") {
@@ -60,14 +68,14 @@ TEST_CASE_METHOD(KTFixture, "applyReadEffect", "[tracker]") {
         tracker.applyReadEffect(user, text, 60.0, now);
         for (int j = 0; j < 10; j++)
             REQUIRE(std::abs(user.getAbility(j) - 1.0) < EPS);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 
     SECTION("delta 小于阈值不入库") {
         for (int j = 0; j < 10; j++)
             user.setAbility(j, 0.95);
         tracker.applyReadEffect(user, text, 60.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 }
 
@@ -75,31 +83,31 @@ TEST_CASE_METHOD(KTFixture, "applyReadEffect 动态阅读阈值", "[tracker]") {
     SECTION("短文阈值低于30s：达到阈值触发") {
         text.setCharCount(50);  // T = 50 / 150 * 60 = 20s
         tracker.applyReadEffect(user, text, 25.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 10);
+        REQUIRE(incrementCount(repo) == 10);
     }
 
     SECTION("短文阈值低于30s：未达到阈值不触发") {
         text.setCharCount(50);
         tracker.applyReadEffect(user, text, 15.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 
     SECTION("长文阈值高于30s：未达到阈值不触发") {
         text.setCharCount(1000);  // T = 400s
         tracker.applyReadEffect(user, text, 300.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 
     SECTION("长文阈值高于30s：达到阈值触发") {
         text.setCharCount(1000);
         tracker.applyReadEffect(user, text, 450.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 10);
+        REQUIRE(incrementCount(repo) == 10);
     }
 
     SECTION("charCount=0 兜底 30s") {
         text.setCharCount(0);
         tracker.applyReadEffect(user, text, 30.0, now);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 10);
+        REQUIRE(incrementCount(repo) == 10);
     }
 }
 
@@ -217,7 +225,7 @@ TEST_CASE_METHOD(KTFixture, "pruneOldIncrements", "[tracker]") {
         REQUIRE(pruned == 1);
         double expectedBase = 0.3 + 0.05 * psi;
         REQUIRE(std::abs(user.getBaseAbility(0) - expectedBase) < EPS);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 
     SECTION("新老混合") {
@@ -226,7 +234,7 @@ TEST_CASE_METHOD(KTFixture, "pruneOldIncrements", "[tracker]") {
         repo.addIncrement(USER_ID, 2, 0.03, pruneTime, "read");
         int pruned = tracker.pruneOldIncrements(user, pruneTime);
         REQUIRE(pruned == 1);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 1);
+        REQUIRE(incrementCount(repo) == 1);
         double psi = std::pow(1.0 + 800.0 / Config::TAU, -Config::C);
         double expectedBase = 0.3 + 0.05 * psi;
         REQUIRE(std::abs(user.getBaseAbility(0) - expectedBase) < EPS);
@@ -240,7 +248,7 @@ TEST_CASE_METHOD(KTFixture, "pruneOldIncrements", "[tracker]") {
         REQUIRE(pruned == 1);
         double expectedBase = 0.3 - 0.06 * psi;
         REQUIRE(std::abs(user.getBaseAbility(0) - expectedBase) < EPS);
-        REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+        REQUIRE(incrementCount(repo) == 0);
     }
 }
 
@@ -330,7 +338,7 @@ TEST_CASE_METHOD(KTFixture, "applyQuizEffect", "[tracker][quiz]") {
             REQUIRE(user.getAbility(j) > 0.3);
             REQUIRE(user.getAbility(j) < 0.3 + Config::QUIZ_K0 + EPS);
         }
-        REQUIRE(repo.getIncrementCount(USER_ID) == static_cast<int>(dims.size()));
+        REQUIRE(incrementCount(repo) == static_cast<int>(dims.size()));
     }
 }
 
@@ -356,25 +364,25 @@ TEST_CASE_METHOD(KTFixture, "跨效应状态流：主链 read→quiz对→forget
 
     // 1) 阅读：全 10 维正增量
     tracker.applyReadEffect(user, text, 60.0, now);
-    REQUIRE(repo.getIncrementCount(USER_ID) == 10);
+    REQUIRE(incrementCount(repo) == 10);
     REQUIRE(std::abs(user.getAbility(3) - uAfterRead3) < EPS);
 
     // 2) 答对：d3 与已有 read 增量共存（13 = 10 read + 3 quiz）
     tracker.applyQuizEffect(user, text, dims, 1, now);
-    REQUIRE(repo.getIncrementCount(USER_ID) == 13);
+    REQUIRE(incrementCount(repo) == 13);
     REQUIRE(user.getQuizCount(3) == 1);
     REQUIRE(std::abs(user.getAbility(3) - (uAfterRead3 + quizDelta3)) < EPS);
 
     // 3) 遗忘：增量按 ψ(10d) 衰减但不删除（10 天 ψ≈0.615 > PSI_MIN）
     tracker.applyForgettingEffect(user, now + 10 * 86400);
-    REQUIRE(repo.getIncrementCount(USER_ID) == 13);
+    REQUIRE(incrementCount(repo) == 13);
     REQUIRE(std::abs(user.getAbility(3) -
                      (u0 + (readDelta3 + quizDelta3) * psi10)) < EPS);
 
     // 4) 裁剪：800 天 ψ<PSI_MIN，全部合并进基础能力（正负都合）
     const int pruned = tracker.pruneOldIncrements(user, now + 800 * 86400);
     REQUIRE(pruned == 13);
-    REQUIRE(repo.getIncrementCount(USER_ID) == 0);
+    REQUIRE(incrementCount(repo) == 0);
     REQUIRE(std::abs(user.getBaseAbility(3) -
                      (u0 + (readDelta3 + quizDelta3) * psi800)) < EPS);
     REQUIRE(user.getQuizCount(3) == 1);  // quiz_count 不随裁剪丢失

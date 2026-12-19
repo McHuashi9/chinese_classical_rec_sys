@@ -63,9 +63,10 @@ public:
     /**
      * @brief 获取用户的增量总数
      * @param userId 用户ID
-     * @return 增量数量
+     * @param out 成功时写入增量数量（可为 0）；失败时置 0
+     * @return true = 查询成功（空集为 0 且仍返回 true）；false = 查询失败
      */
-    int getIncrementCount(int userId);
+    bool getIncrementCount(int userId, int& out);
 
     /**
      * @brief 删除指定用户的指定维度增量（强制初始化清空被覆盖维度用）

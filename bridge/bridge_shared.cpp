@@ -122,7 +122,18 @@ int requireInitialized(const char* caller)
         LOG_WARN("bridge: {} 早退 — 引擎未初始化", caller ? caller : "unknown");
         return BRIDGE_ERR_NOT_INIT;
     }
-    if (!S().userRepo || !S().userRepo->isInitialized(S().activeUserId)) {
+    if (!S().userRepo) {
+        LOG_ERROR("bridge: {} 早退 — 用户仓储未就绪", caller ? caller : "unknown");
+        return BRIDGE_ERR_GENERIC;
+    }
+    bool initialized = false;
+    if (!S().userRepo->isInitialized(S().activeUserId, initialized)) {
+        LOG_ERROR("bridge: {} 早退 — 读取当前档案初始化状态失败 active_user_id={}: {}",
+                  caller ? caller : "unknown", S().activeUserId,
+                  S().db ? S().db->getLastError() : "db unavailable");
+        return BRIDGE_ERR_GENERIC;
+    }
+    if (!initialized) {
         LOG_WARN("bridge: {} 早退 — 当前档案未完成强制初始化 active_user_id={}",
                  caller ? caller : "unknown", S().activeUserId);
         return BRIDGE_ERR_INIT_INCOMPLETE;

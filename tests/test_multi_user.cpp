@@ -712,3 +712,37 @@ TEST_CASE("多用户 - 档案名 UTF-8 合法性、63 字节上限与输出安�
 
     db_close();
 }
+
+TEST_CASE("多用户 - 初始化状态查询失败返回错误码而非未初始化", "[multi_user]") {
+    db_close();
+    const std::string content = test_helpers::makeContentDb("mu_init_query_fail");
+    const std::string user = test_helpers::makeUserDb("mu_init_query_fail");
+    REQUIRE(db_open(content.c_str(), user.c_str()) == BRIDGE_OK);
+    REQUIRE(user_is_initialized() == 0);
+
+    // 模拟 user 表不可读：重命名使 SELECT initialized 预处理失败
+    auto renameUserTable = [&](const char* from, const char* to) {
+        sqlite3* raw = nullptr;
+        REQUIRE(sqlite3_open(user.c_str(), &raw) == SQLITE_OK);
+        const std::string sql =
+            "ALTER TABLE " + std::string(from) + " RENAME TO " + std::string(to) + ";";
+        REQUIRE(sqlite3_exec(raw, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(raw);
+    };
+    renameUserTable("user", "user_hidden");
+
+    // 查询失败与“确认未初始化”必须可区分：前者错误码，后者 0 / INIT_INCOMPLETE
+    REQUIRE(user_is_initialized() == BRIDGE_ERR_GENERIC);
+    UserData u;
+    int ids[4] = {0};
+    double probs[4] = {0};
+    REQUIRE(recommend(&u, 4, ids, probs, 4, 4) == BRIDGE_ERR_GENERIC);
+    REQUIRE(tracker_apply_quiz(&u, 1, 0, 1700000000LL, &u, nullptr, 0) == BRIDGE_ERR_GENERIC);
+
+    // 恢复后回到“确认未初始化”语义
+    renameUserTable("user_hidden", "user");
+    REQUIRE(user_is_initialized() == 0);
+    REQUIRE(recommend(&u, 4, ids, probs, 4, 4) == BRIDGE_ERR_INIT_INCOMPLETE);
+
+    db_close();
+}

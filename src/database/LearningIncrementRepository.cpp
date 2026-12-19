@@ -155,18 +155,20 @@ bool LearningIncrementRepository::deleteByDimensions(int userId, const std::vect
     return db->executeSQL(sql, params);
 }
 
-int LearningIncrementRepository::getIncrementCount(int userId) {
+bool LearningIncrementRepository::getIncrementCount(int userId, int& out) {
+    out = 0;
     if (!db || !db->getConnection()) {
-        return 0;
+        return false;
     }
     
     const char* sql = "SELECT COUNT(*) FROM learning_increments WHERE user_id = ?;";
 
-    // 出错与空结果都返回 0（与旧实现一致：prepare 失败/无行均静默 0）
     std::vector<Row> rows;
     if (!db->queryRows(sql, std::vector<SqlParam>{userId}, rows) || rows.empty()) {
-        return 0;
+        LOG_ERROR("查询增量总数失败: {}", db ? db->getLastError() : "db unavailable");
+        return false;
     }
 
-    return static_cast<int>(rows[0].integer(0));
+    out = static_cast<int>(rows[0].integer(0));
+    return true;
 }
