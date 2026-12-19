@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:chinese_classical_rec_sys/engine/tracker.dart';
+import 'package:chinese_classical_rec_sys/format.dart';
 import 'package:chinese_classical_rec_sys/pages/quiz_page.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
@@ -173,16 +174,4 @@ class _ReviewListPageState extends State<ReviewListPage> {
       ),
     );
   }
-}
-
-/// 格式化下次复习时间；[now] 由调用方注入，便于跨午夜场景测试。
-String formatNextReviewTime(int ts, DateTime now) {
-  final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(dt.year, dt.month, dt.day);
-  final hm = '${dt.hour.toString().padLeft(2, '0')}:'
-      '${dt.minute.toString().padLeft(2, '0')}';
-  if (day == today) return '今天 $hm';
-  if (day == today.add(const Duration(days: 1))) return '明天 $hm';
-  return '${dt.month}月${dt.day}日 $hm';
 }
