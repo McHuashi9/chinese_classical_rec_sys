@@ -54,7 +54,8 @@ class AppCoordinator {
   SharedPreferences? _prefs;
 
   String? _contentPathAfterSync;
-  String _contentDataVersion = 'unknown';
+  /// 内容数据版本（`db_version.txt` 内容）；启动期由驱动异步写入，UI 可监听更新。
+  final ValueNotifier<String> _contentDataVersion = ValueNotifier('unknown');
   int? _dbOpenErrorCode;
 
   ReadingStats? _cachedStats;
@@ -83,11 +84,12 @@ class AppCoordinator {
   List<ChineseText> get texts => isInitialized ? _textRepo.texts : [];
   HistoryService get history => _historyService!;
 
-  String get contentDataVersion => _contentDataVersion;
+  ValueListenable<String> get contentDataVersionListenable => _contentDataVersion;
+  String get contentDataVersion => _contentDataVersion.value;
   int? get dbOpenErrorCode => _dbOpenErrorCode;
 
   void setContentDataVersion(String version) {
-    _contentDataVersion = version;
+    _contentDataVersion.value = version;
   }
 
   /// 双库 schema 版本（user_version / content_version）；未打开或失败返回 null。
@@ -568,5 +570,6 @@ class AppCoordinator {
     settingsCtrl.dispose();
     initialized.dispose();
     syncing.dispose();
+    _contentDataVersion.dispose();
   }
 }

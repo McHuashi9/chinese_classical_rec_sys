@@ -721,8 +721,51 @@ void main() {
       );
       addTearDown(coord.dispose);
 
-      expect(coord.getInitTexts(), isEmpty);
-      expect(repo.detailRequests, isEmpty);
+    expect(coord.getInitTexts(), isEmpty);
+    expect(repo.detailRequests, isEmpty);
+    });
+  });
+
+  group('AppCoordinator 内容数据版本', () {
+    late NavigationController navCtrl;
+    late SettingsController settingsCtrl;
+    late ReadTracker readTracker;
+    late ReadingController readingCtrl;
+    late UserController userCtrl;
+    late AppCoordinator coord;
+
+    setUp(() {
+      navCtrl = NavigationController();
+      settingsCtrl = SettingsController();
+      readTracker = ReadTracker();
+      readingCtrl = ReadingController(readTracker);
+      userCtrl = UserController();
+      coord = AppCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+      );
+    });
+
+    tearDown(() => coord.dispose());
+
+    test('默认 unknown；setContentDataVersion 更新值并通知监听者', () {
+      expect(coord.contentDataVersion, 'unknown');
+      expect(coord.contentDataVersionListenable.value, 'unknown');
+      final seen = <String>[];
+      coord.contentDataVersionListenable
+          .addListener(() => seen.add(coord.contentDataVersionListenable.value));
+
+      coord.setContentDataVersion('202612200247-608ddd3');
+      expect(coord.contentDataVersion, '202612200247-608ddd3');
+      expect(coord.contentDataVersionListenable.value, '202612200247-608ddd3');
+      expect(seen, ['202612200247-608ddd3']);
+
+      // 同值重复设置不触发通知。
+      coord.setContentDataVersion('202612200247-608ddd3');
+      expect(seen, hasLength(1));
     });
   });
 

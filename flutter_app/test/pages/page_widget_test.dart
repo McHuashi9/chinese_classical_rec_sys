@@ -25,26 +25,26 @@ import 'package:chinese_classical_rec_sys/pages/read_hub_page.dart';
 import 'package:chinese_classical_rec_sys/service/history_service.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 
-Widget _wrap(Widget child, {ScreenshotController? screenshotController}) {
-  final navCtrl = NavigationController();
-  final settingsCtrl = SettingsController();
-  final readTracker = ReadTracker();
-  final readingCtrl = ReadingController(readTracker);
-  final userCtrl = UserController();
+Widget _wrap(
+  Widget child, {
+  ScreenshotController? screenshotController,
+  AppCoordinator? coordinator,
+}) {
+  final coord = coordinator ??
+      AppCoordinator(
+        navCtrl: NavigationController(),
+        settingsCtrl: SettingsController(),
+        readingCtrl: ReadingController(ReadTracker()),
+        userCtrl: UserController(),
+        readTracker: ReadTracker(),
+      );
   final screenshotCtrl = screenshotController ?? ScreenshotController();
-  final coord = AppCoordinator(
-    navCtrl: navCtrl,
-    settingsCtrl: settingsCtrl,
-    readingCtrl: readingCtrl,
-    userCtrl: userCtrl,
-    readTracker: readTracker,
-  );
   return MultiProvider(
     providers: [
-      ChangeNotifierProvider.value(value: navCtrl),
-      ChangeNotifierProvider.value(value: settingsCtrl),
-      ChangeNotifierProvider.value(value: readingCtrl),
-      ChangeNotifierProvider.value(value: userCtrl),
+      ChangeNotifierProvider.value(value: coord.navCtrl),
+      ChangeNotifierProvider.value(value: coord.settingsCtrl),
+      ChangeNotifierProvider.value(value: coord.readingCtrl),
+      ChangeNotifierProvider.value(value: coord.userCtrl),
       ChangeNotifierProvider.value(value: screenshotCtrl),
       Provider.value(value: coord),
     ],
@@ -219,6 +219,36 @@ void main() {
       expect(find.text('反馈 Bug / 意见'), findsOneWidget);
       expect(find.text('导出学习数据'), findsOneWidget);
       expect(find.text('软件内截图'), findsOneWidget);
+    });
+
+    testWidgets('内容数据版本从 unknown 响应式更新为真实版本', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final coord = AppCoordinator(
+        navCtrl: NavigationController(),
+        settingsCtrl: SettingsController(),
+        readingCtrl: ReadingController(ReadTracker()),
+        userCtrl: UserController(),
+        readTracker: ReadTracker(),
+      );
+      addTearDown(coord.dispose);
+
+      await tester.pumpWidget(_wrap(const SettingsPage(), coordinator: coord));
+      await tester.pumpAndSettle();
+      expect(find.text('unknown'), findsOneWidget);
+
+      coord.setContentDataVersion('202612200247-608ddd3');
+      await tester.pump();
+
+      expect(find.text('202612200247-608ddd3'), findsOneWidget);
+      expect(find.text('unknown'), findsNothing);
+
+      // 先卸载页面再释放协调器，避免监听者在 dispose 后收到通知。
+      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('软件内截图入口可进入截图模式', (tester) async {

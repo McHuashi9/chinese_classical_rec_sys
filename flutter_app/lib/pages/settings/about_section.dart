@@ -55,12 +55,15 @@ class _AboutSectionState extends State<AboutSection> {
               ],
             ),
             SizedBox(height: context.gapMedium),
-            AboutDataRow(
-              icon: Icons.storage_outlined,
-              label: '内容数据版本',
-              value: coord.contentDataVersion,
-              color: secondaryColor,
-              fontScale: fontScale,
+            ValueListenableBuilder<String>(
+              valueListenable: coord.contentDataVersionListenable,
+              builder: (context, version, _) => AboutDataRow(
+                icon: Icons.storage_outlined,
+                label: '内容数据版本',
+                value: version,
+                color: secondaryColor,
+                fontScale: fontScale,
+              ),
             ),
             SizedBox(height: context.gapSmall),
             AboutDataRow(
