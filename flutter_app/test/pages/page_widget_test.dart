@@ -472,6 +472,167 @@ void main() {
       expect(coord.finishCount, 1);
       expect(readingCtrl.isReading, isFalse);
     });
+
+    testWidgets('放弃阅读：取消保留会话，确认后只结算一次', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final navCtrl = NavigationController();
+      final settingsCtrl = SettingsController();
+      final readTracker = ReadTracker();
+      final readingCtrl = ReadingController(readTracker);
+      readingCtrl.loadText(const ChineseText(
+        id: 1,
+        title: '岳阳楼记',
+        author: '范仲淹',
+        dynasty: '宋',
+        content: '庆历四年春，滕子京谪守巴陵郡。',
+        charCount: 20,
+      ));
+      final userCtrl = UserController();
+      userCtrl.initTracker(_F9QuizTracker(const []));
+      userCtrl.setUser(User.allocate(calloc));
+      addTearDown(userCtrl.dispose);
+      final coord = _CountingCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+      );
+      addTearDown(readingCtrl.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: navCtrl),
+            ChangeNotifierProvider.value(value: settingsCtrl),
+            ChangeNotifierProvider.value(value: readingCtrl),
+            ChangeNotifierProvider.value(value: userCtrl),
+            Provider<AppCoordinator>.value(value: coord),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+                accentColor: AppTheme.vermilion),
+            home: const Scaffold(body: ReadHubPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 未达阈值：取消后保留当前阅读会话。
+      await tester.tap(find.text('放弃'));
+      await tester.pumpAndSettle();
+      expect(find.text('放弃阅读？'), findsOneWidget);
+      expect(find.text('未达到本文最低阅读时间，记录将不会保存。'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expect(coord.finishCount, 0);
+      expect(readingCtrl.isReading, isTrue);
+
+      // 确认放弃：只结算一次并退出阅读。
+      await tester.tap(find.text('放弃'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '放弃').last);
+      await tester.pumpAndSettle();
+      expect(coord.finishCount, 1);
+      expect(readingCtrl.isReading, isFalse);
+    });
+
+    testWidgets('已读篇目点“返回”：结束会话一次并退出阅读', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final navCtrl = NavigationController();
+      final settingsCtrl = SettingsController();
+      final readTracker = ReadTracker();
+      final readingCtrl = ReadingController(readTracker);
+      readingCtrl.loadText(const ChineseText(
+        id: 1,
+        title: '岳阳楼记',
+        author: '范仲淹',
+        dynasty: '宋',
+        content: '庆历四年春，滕子京谪守巴陵郡。',
+        charCount: 20,
+      ));
+      readTracker.markEffectApplied(1);
+      final userCtrl = UserController();
+      userCtrl.initTracker(_F9QuizTracker(const []));
+      userCtrl.setUser(User.allocate(calloc));
+      addTearDown(userCtrl.dispose);
+      final coord = _CountingCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+      );
+      addTearDown(readingCtrl.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: navCtrl),
+            ChangeNotifierProvider.value(value: settingsCtrl),
+            ChangeNotifierProvider.value(value: readingCtrl),
+            ChangeNotifierProvider.value(value: userCtrl),
+            Provider<AppCoordinator>.value(value: coord),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+                accentColor: AppTheme.vermilion),
+            home: const Scaffold(body: ReadHubPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('返回'), findsOneWidget);
+      expect(find.text('放弃'), findsNothing);
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      expect(coord.finishCount, 1);
+      expect(readingCtrl.isReading, isFalse);
+    });
+
+    testWidgets('文库搜索框：宽屏定宽 260', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(_wrap(const ReadHubPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('搜索篇目或作者…'), findsOneWidget);
+      expect(tester.getSize(find.byType(TextField)).width, 260);
+    });
+
+    testWidgets('文库搜索框：窄屏占满整行且无溢出', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(_wrap(const ReadHubPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('搜索篇目或作者…'), findsOneWidget);
+      expect(tester.getSize(find.byType(TextField)).width, greaterThan(300));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('MyPage', () {

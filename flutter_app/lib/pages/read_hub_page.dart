@@ -14,6 +14,7 @@ import 'package:chinese_classical_rec_sys/widgets/reading_frame.dart';
 import 'package:chinese_classical_rec_sys/widgets/reading_paginator.dart';
 import 'package:chinese_classical_rec_sys/pages/article_detail_page.dart';
 import 'package:chinese_classical_rec_sys/pages/quiz_page.dart';
+import 'package:chinese_classical_rec_sys/models/question.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
 import 'package:chinese_classical_rec_sys/models/reading_view_data.dart';
 import 'package:chinese_classical_rec_sys/widgets/empty_state.dart';
@@ -176,31 +177,7 @@ class _ReadHubPageState extends State<ReadHubPage>
                         style: Theme.of(context).textTheme.headlineLarge,
                         overflow: TextOverflow.ellipsis),
                     SizedBox(height: context.gapMedium),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: _onSearchChanged,
-                        decoration: InputDecoration(
-                          hintText: '搜索篇目或作者…',
-                          hintStyle:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: context.appColors.inkSecondary,
-                                  ),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 12),
-                          border: UnderlineInputBorder(
-                              borderSide:
-                                  BorderSide(color: context.appColors.border)),
-                          enabledBorder: UnderlineInputBorder(
-                              borderSide:
-                                  BorderSide(color: context.appColors.border)),
-                          focusedBorder: UnderlineInputBorder(
-                              borderSide:
-                                  BorderSide(color: context.accent, width: 2)),
-                        ),
-                      ),
-                    ),
+                    _buildSearchField(),
                   ],
                 );
               }
@@ -212,33 +189,11 @@ class _ReadHubPageState extends State<ReadHubPage>
                     overflow: TextOverflow.ellipsis,
                   ),
                   const Spacer(),
-                  SizedBox(
+                  _buildSearchField(
                     width: 260,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: _onSearchChanged,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: context.appColors.ink,
-                          ),
-                      decoration: InputDecoration(
-                        hintText: '搜索篇目或作者…',
-                        hintStyle:
-                            Theme.of(context).textTheme.titleMedium?.copyWith(
-                                  color: context.appColors.inkSecondary,
-                                ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 12),
-                        border: UnderlineInputBorder(
-                            borderSide:
-                                BorderSide(color: context.appColors.border)),
-                        enabledBorder: UnderlineInputBorder(
-                            borderSide:
-                                BorderSide(color: context.appColors.border)),
-                        focusedBorder: UnderlineInputBorder(
-                            borderSide:
-                                BorderSide(color: context.accent, width: 2)),
-                      ),
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: context.appColors.ink,
+                        ),
                   ),
                 ],
               );
@@ -262,6 +217,35 @@ class _ReadHubPageState extends State<ReadHubPage>
                     : _buildGroupedList(filtered),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 文库搜索框：窄屏占满整行、宽屏定宽 260；窄屏沿用默认文本样式，
+  /// 宽屏显式使用 titleMedium 与正文墨色以对齐标题行。
+  Widget _buildSearchField({
+    double width = double.infinity,
+    TextStyle? style,
+  }) {
+    return SizedBox(
+      width: width,
+      child: TextField(
+        controller: _searchController,
+        onChanged: _onSearchChanged,
+        style: style,
+        decoration: InputDecoration(
+          hintText: '搜索篇目或作者…',
+          hintStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: context.appColors.inkSecondary,
+              ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          border: UnderlineInputBorder(
+              borderSide: BorderSide(color: context.appColors.border)),
+          enabledBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: context.appColors.border)),
+          focusedBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: context.accent, width: 2)),
+        ),
       ),
     );
   }
@@ -500,6 +484,18 @@ class _ReadHubPageState extends State<ReadHubPage>
     _offerQuizAfterReading(textId, textTitle);
   }
 
+  /// 放弃/拒绝答题邀请的收尾：释放已取题组内存并结算/丢弃当前阅读会话。
+  ///
+  /// 不读取 [BuildContext]，弹窗等待期间页面销毁后仍可安全调用。
+  void _finishReadingAndReleaseQuestions(
+    AppCoordinator coord,
+    UserController userCtrl,
+    List<Question> questions,
+  ) {
+    userCtrl.disposeQuizQuestions(questions);
+    coord.finishReadingSession();
+  }
+
   /// 阅读完成 → 测验入口三态：无题静默 / 有未答题询问开始 / 已答完提示并邀复习。
   /// 用户选择“开始做题”时保留活动阅读会话，提交答题时统一结算阅读效应；
   /// 选择“复习错题 / 稍后 / 无题”时按原逻辑结算并退出阅读。
@@ -513,8 +509,7 @@ class _ReadHubPageState extends State<ReadHubPage>
 
     if (questions.isEmpty) {
       if (!batch.answeredAll) {
-        userCtrl.disposeQuizQuestions(questions);
-        coord.finishReadingSession();
+        _finishReadingAndReleaseQuestions(coord, userCtrl, questions);
         return; // 无题：不弹窗（现状）
       }
       // 已答完：先结算阅读，再视到期错题决定是否邀复习
@@ -547,18 +542,15 @@ class _ReadHubPageState extends State<ReadHubPage>
         cancelLabel: '下次再说',
       );
       if (!mounted) {
-        userCtrl.disposeQuizQuestions(questions);
-        coord.finishReadingSession();
+        _finishReadingAndReleaseQuestions(coord, userCtrl, questions);
         return;
       }
       if (action == null || action == -1) {
-        userCtrl.disposeQuizQuestions(questions);
-        coord.finishReadingSession();
+        _finishReadingAndReleaseQuestions(coord, userCtrl, questions);
         return;
       }
       if (action == 1) {
-        userCtrl.disposeQuizQuestions(questions);
-        coord.finishReadingSession();
+        _finishReadingAndReleaseQuestions(coord, userCtrl, questions);
         await _startReview(textId, textTitle);
         return;
       }
@@ -572,8 +564,7 @@ class _ReadHubPageState extends State<ReadHubPage>
         cancelLabel: '下次再说',
       );
       if (!start || !mounted) {
-        userCtrl.disposeQuizQuestions(questions);
-        coord.finishReadingSession();
+        _finishReadingAndReleaseQuestions(coord, userCtrl, questions);
         return;
       }
     }
@@ -648,32 +639,28 @@ class _ReadHubPageState extends State<ReadHubPage>
     );
   }
 
-  void _confirmAbandon() async {
+  /// 放弃阅读的统一收尾入口：未记录阅读时先暂停计时并确认，再按用户选择
+  /// 结算/丢弃会话或恢复计时；已记录/非阅读态直接结束会话。
+  Future<void> _confirmAbandon() async {
     final readingCtrl = context.read<ReadingController>();
     final coord = context.read<AppCoordinator>();
+    var discard = true;
     if (readingCtrl.hasUnrecordedReading) {
       readingCtrl.pauseTimer();
       final text = readingCtrl.readingText;
       final minReadTime = text == null
           ? fallbackMinReadTime
           : minReadTimeSeconds(text.charCount);
-      final overThreshold = readingCtrl.elapsedSeconds >= minReadTime;
-      final discard = await showConfirmDialog(
+      discard = await showConfirmDialog(
         context,
         title: '放弃阅读？',
-        content: overThreshold
+        content: readingCtrl.elapsedSeconds >= minReadTime
             ? '已阅读 ${readingCtrl.formattedReadingTime}，将保存阅读记录。确定放弃？'
             : '未达到本文最低阅读时间，记录将不会保存。',
         confirmLabel: '放弃',
       );
-      if (!discard) {
-        coord.settleReadingAfterDiscardChoice(discard: false);
-        return;
-      }
-      coord.settleReadingAfterDiscardChoice(discard: true);
-      return;
     }
-    coord.finishReadingSession();
+    coord.settleReadingAfterDiscardChoice(discard: discard);
   }
 
   void _exitReading() {
