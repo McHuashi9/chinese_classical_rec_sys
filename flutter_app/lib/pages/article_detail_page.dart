@@ -346,30 +346,8 @@ class _QuizSection extends StatefulWidget {
 }
 
 class _QuizSectionState extends State<_QuizSection> {
-  UserController? _userCtrl;
-  QuizAttemptSummary? _summary;
-  int _dueForText = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _userCtrl ??= context.read<UserController>();
-    // watch 注册依赖：UserController 通知（答题/复习提交、远程同步）→ 本方法重跑 → 刷新
-    context.watch<UserController>();
-    _refresh();
-  }
-
-  /// 重查摘要与本篇到期错题数（didChangeDependencies 与答题返回两条路径共用）
-  void _refresh() {
-    final userCtrl = _userCtrl;
-    if (userCtrl == null) return;
-    _summary = userCtrl.getAttemptSummary(widget.textId);
-    _dueForText = userCtrl.getDueReviews(widget.textId).length;
-    setState(() {});
-  }
-
   Future<void> _continueQuiz() async {
-    final userCtrl = _userCtrl!;
+    final userCtrl = context.read<UserController>();
     final batch = userCtrl.getQuizQuestions(widget.textId);
     final questions = batch.questions;
     if (questions.isEmpty) {
@@ -384,11 +362,12 @@ class _QuizSectionState extends State<_QuizSection> {
         ),
       ),
     );
-    if (mounted) _refresh();
+    // 返回后重建并重新派生（如复习到期时间在答题期间推进）。
+    if (mounted) setState(() {});
   }
 
   Future<void> _startReview() async {
-    final userCtrl = _userCtrl!;
+    final userCtrl = context.read<UserController>();
     final due = userCtrl.getDueReviews(widget.textId);
     if (due.isEmpty) return;
     final ids = due
@@ -406,30 +385,33 @@ class _QuizSectionState extends State<_QuizSection> {
         ),
       ),
     );
-    if (mounted) _refresh();
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    // UserController 通知（答题/复习提交、远程同步）时重建；摘要与到期数在此派生。
+    final userCtrl = context.watch<UserController>();
     // 随堂练习只对已读文章展示：未读文章不显示“继续练习/复习错题”入口。
     final coord = context.read<AppCoordinator>();
     if (!coord.readTracker.isTextRead(widget.textId)) {
       return const SizedBox.shrink();
     }
-    final summary = _summary;
+    final summary = userCtrl.getAttemptSummary(widget.textId);
     if (summary == null || summary.total <= 0) return const SizedBox.shrink();
 
+    final dueForText = userCtrl.getDueReviews(widget.textId).length;
     final allAnswered = summary.answered >= summary.total;
     final hasWrong = summary.wrong > 0;
-    final hasDue = _dueForText > 0;
+    final hasDue = dueForText > 0;
     // 错题口径：N = 队列内错题总数（含未到期）；有到期数且少于 N 时标注到期数；
     // 无到期时标注"暂无到期"，避免"显示错题数却无复习按钮"的矛盾观感
     final dueSuffix = !hasWrong
         ? ''
-        : _dueForText == 0
+        : dueForText == 0
             ? '（暂无到期）'
-            : _dueForText < summary.wrong
-                ? '（到期 $_dueForText）'
+            : dueForText < summary.wrong
+                ? '（到期 $dueForText）'
                 : '';
 
     return Padding(

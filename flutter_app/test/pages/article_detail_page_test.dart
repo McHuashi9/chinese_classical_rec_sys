@@ -15,6 +15,7 @@ import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
 import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/radar_chart.dart';
+import '../helpers/quiz_test_support.dart';
 
 /// 仅覆写页面用到的两个能力点；页面后续若调用未覆写方法
 /// （如 history/_historyService!）会炸，需在此补覆写。
@@ -61,8 +62,13 @@ ChineseText _text({
 class _QuizFakeTracker implements QuizTracker {
   QuizAttemptSummary? summary;
   List<ReviewItem> due;
+  List<Question> questions;
 
-  _QuizFakeTracker({this.summary, this.due = const []});
+  _QuizFakeTracker({
+    this.summary,
+    this.due = const [],
+    this.questions = const [],
+  });
 
   @override
   QuizAttemptSummary? getAttemptSummary(int textId) => summary;
@@ -83,7 +89,7 @@ class _QuizFakeTracker implements QuizTracker {
   User prune(User user) => user;
 
   @override
-  QuizBatch getQuestionsForText(int textId) => QuizBatch([]);
+  QuizBatch getQuestionsForText(int textId) => QuizBatch(questions);
 
   @override
   List<Question> getQuestionsByIds(List<int> ids) => [];
@@ -704,6 +710,70 @@ void main() {
       expect(find.text('随堂练习'), findsNothing);
       expect(find.text('继续练习'), findsNothing);
       expect(find.text('复习错题'), findsNothing);
+    });
+
+    testWidgets('UserController 通知后重建：摘要与到期数随 tracker 更新', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      coord.text = _text();
+      readTracker.markEffectApplied(1);
+      final tracker = _QuizFakeTracker(
+        summary: const QuizAttemptSummary(3, 3, 2),
+        due: const [],
+      );
+      userCtrl.initTracker(tracker);
+      await tester.pumpWidget(wrap(const ArticleDetailPage(textId: 1)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('答 3/3 · 错 2（暂无到期）'), findsOneWidget);
+      expect(find.text('复习错题'), findsNothing);
+
+      // 外部数据变更（如远程同步）通过 UserController 通知触发重建。
+      tracker.summary = const QuizAttemptSummary(5, 2, 2);
+      tracker.due = [_reviewItem(101)];
+      userCtrl.invalidateQuizData();
+      await tester.pumpAndSettle();
+
+      expect(find.text('答 2/5 · 错 2（到期 1）'), findsOneWidget);
+      expect(find.text('继续练习'), findsOneWidget);
+      expect(find.text('复习错题'), findsOneWidget);
+    });
+
+    testWidgets('答题返回后重新派生摘要（无需额外通知）', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      coord.text = _text();
+      readTracker.markEffectApplied(1);
+      final tracker = _QuizFakeTracker(
+        summary: const QuizAttemptSummary(5, 2, 0),
+        questions: fakeQuestions(1),
+      );
+      userCtrl.initTracker(tracker);
+      await tester.pumpWidget(wrap(const ArticleDetailPage(textId: 1)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('答 2/5'), findsOneWidget);
+      await tester.ensureVisible(find.text('继续练习'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('继续练习'));
+      await tester.pumpAndSettle();
+      expect(find.text('第 1/1 题'), findsOneWidget);
+
+      // 答题期间摘要变化但不发 UserController 通知：返回后靠重建重查。
+      tracker.summary = const QuizAttemptSummary(5, 5, 0);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(find.text('答 5/5'), findsOneWidget);
+      expect(find.text('继续练习'), findsNothing);
     });
   });
 }
