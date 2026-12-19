@@ -23,7 +23,10 @@ python3 scripts/project/export_question_id_map.py flutter_app/assets/data/classi
 # 生成题库 questions.json（可选；不跑则 questions 表为空）
 python3 scripts/project/generate_questions.py --json
 
-# 建库；无 id 映射时省略 --id-map
+# 有语义改题登记时先审核映射（见“语义改题（C′ 映射）”）
+python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
+
+# 建库；无 id 映射时省略 --id-map；有语义映射登记时加 --semantic-map
 python3 scripts/project/init_data.py --id-map build/data/question_id_map.json
 
 cp build/data/classical.db flutter_app/assets/data/
@@ -56,12 +59,74 @@ bash scripts/project/gen_db_version.sh
 git add flutter_app/assets/data/classical.db flutter_app/assets/data/db_version.txt
 ```
 
+若同时有语义改题，按“语义改题（C′ 映射）”登记，并在 `init_data.py` 建库时加 `--semantic-map`。
+
+## 语义改题（C′ 映射）
+
+改 `stem` / `answer` / `title` / `author` / `q_type` 会改变 `q_key`，自动 id-map 认领不到旧 id。需要保留旧用户记录时，在 `scripts/project/question_semantic_map.json` 登记后再重建。
+
+### 映射文件
+
+`scripts/project/question_semantic_map.json` 与自动生成的 `build/data/question_id_map.json` 分开维护：
+
+```json
+{
+  "schema": 1,
+  "entries": [
+    {
+      "old_id": 123,
+      "old_q_key": "0123456789abcdef",
+      "new_q_key": "fedcba9876543210",
+      "reason": "修正题干歧义，仍为同一题"
+    },
+    {
+      "old_id": 456,
+      "old_q_key": "0123456789abcdef",
+      "retired": true,
+      "reason": "题目事实错误，已删除"
+    }
+  ]
+}
+```
+
+- `old_id` / `old_q_key`：旧内容库中的 `questions.id` 与该题按旧内容现算的 q_key。
+- `new_q_key`：改题后新题库中该题的 q_key；重建时新题沿用 `old_id`。
+- `retired: true`：旧题已从题库删除、无后继；不分配新题。
+- `reason` 必填；`new_q_key` 与 `retired` 二选一；`old_id`、`new_q_key` 在文件内唯一。
+
+### 登记与审核
+
+1. 生成新 `questions.json` 后写映射条目：`old_id` / `old_q_key` 取自旧库，`new_q_key` 取自新 `questions.json`。同一题再次改题时更新该条目的 `old_q_key` 与 `new_q_key`；删题时改为 `retired`。
+2. 重建前用旧库（当前已发布的内容库）审核：
+
+   ```bash
+   python3 scripts/project/question_semantic_map.py --old-db flutter_app/assets/data/classical.db
+   ```
+
+   校验 `old_q_key` 与旧库一致、`new_q_key` 在新题库唯一命中、remap 不跨篇、旧题仍在题库时不能 remap / retired。
+3. 重建时带 `--semantic-map`：
+
+   ```bash
+   python3 scripts/project/export_question_id_map.py flutter_app/assets/data/classical.db
+   python3 scripts/project/generate_questions.py --json
+   python3 scripts/project/init_data.py --id-map build/data/question_id_map.json \
+     --semantic-map scripts/project/question_semantic_map.json
+   ```
+
+4. 核对重建输出中的“语义映射条目”摘要与 `check_content_db.py`，再按发布流程提交与发布。
+
+### 效果与限制
+
+- `new_q_key` 对应新题沿用 `old_id`：用户库 `quiz_attempts` / `review_items` 的 `question_id` 不变，自动指向新题；旧作答视为已答（不重复出题），旧错题按原复习进度继续进入复习队列。remap 必须先通过旧库预检保证同篇（`title` + `author` 一致）；直接运行 `init_data.py` 不校验同篇，否则旧 `review_items.text_id` 按篇分组/过滤会失配。
+- `retired` 条目不分配新题；旧 `old_id` 计入尾部追加下界，不会被后续新题复用。用户库行不删除：`review_items` 悬空条目被复习列表/到期数/错题总数过滤隐藏；`quiz_attempts` 保留，文章“已答”计数仍可能统计该记录，文章“错题数”仍可能计入其 `review_items`（摘要的 wrong 通道不过滤悬空），这是当前 App 的已知口径。
+- 映射条目发布后保留：再次重建时已生效条目按幂等跳过；保留 `retired` 条目可维持旧 id 不复用下界。有登记条目时必须同时提供 `--id-map`。
+
 ## 新增文章
 
 1. 新增文章后必跑 `python3 scripts/subset_fonts.py`（需 `fonttools`；字体原文件来自 `fonts-v1` Release tag，勿删）。
 2. 如需随文答题，先 `python3 scripts/project/generate_questions.py --json`，再跑 `init_data.py`。
 3. 题库重建必须按上面的顺序先导出旧库 id 映射，避免老用户复习数据漂移。
-4. 题干、答案等 q_key 输入字段即使只做引号/空白等外观性编辑，也会改变题目身份；不要直接改文案了事，必须按题库重建流程导出旧映射并随内容库一起发布新版本。
+4. 题干、答案等 q_key 输入字段即使只做引号/空白等外观性编辑，也会改变题目身份；不要直接改文案了事：先按题库重建流程导出旧映射，改题时在 `question_semantic_map.json` 登记并随内容库一起发布新版本。
 
 ## 发布数据包
 
