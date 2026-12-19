@@ -93,10 +93,10 @@ with open(announcement_path, encoding='utf-8') as f:
     announcement_before = f.read()
 announcement = announcement_before
 
-# 更新 front matter 中的 id，确保“仅更新后弹出”能识别新版本
+# 更新 front matter 中的 id（规则 v{version}），确保“仅更新后弹出”能识别新版本
 announcement = re.sub(
     r'^id:.*$',
-    f'id: v{version}-1',
+    f'id: v{version}',
     announcement,
     count=1,
     flags=re.M,
@@ -111,9 +111,9 @@ else:
     announcement = announcement.rstrip() + f'\n\n{marker}\n\n{changes_body}'
 
 # 写盘前先校验生成结果，dry-run 与正式写共用同一套检查。
-id_pattern = re.compile(rf'^id:\s*v{re.escape(version)}-1\s*$', re.M)
+id_pattern = re.compile(rf'^id:\s*v{re.escape(version)}\s*$', re.M)
 if not id_pattern.search(announcement):
-    print(f'[sync_announcement] error: generated announcement missing id v{version}-1', file=sys.stderr)
+    print(f'[sync_announcement] error: generated announcement missing id v{version}', file=sys.stderr)
     sys.exit(1)
 if marker not in announcement:
     print(f'[sync_announcement] error: generated announcement missing {marker}', file=sys.stderr)
