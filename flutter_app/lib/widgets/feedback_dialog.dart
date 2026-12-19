@@ -208,6 +208,9 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
     );
   }
 
+  // 在线提交暂不接入界面：Cloudflare R2 未开通、Worker 未部署且缺鉴权/限流。
+  // 启用条件：R2 开通并部署 Worker（见 worker/README.md）、补齐鉴权与限流后，
+  // 将界面按钮的 onPressed 指向本方法并移除 ignore；失败仍回退邮件/复制通道。
   // ignore: unused_element
   Future<void> _submitOnline() async {
     if (!_validate()) return;
@@ -437,7 +440,7 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  // TODO: R2 开通并部署后启用在线提交。
+                  // TODO(maintainer): 在线提交保持禁用；启用条件见 _submitOnline。
                   onPressed: null,
                   icon: const Icon(Icons.cloud_upload_outlined, size: 18),
                   label: const Text('在线提交到开发者（方便）'),
