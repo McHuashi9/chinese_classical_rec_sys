@@ -38,6 +38,9 @@ public:
      * Android/iOS：系统 sink + 文件 sink 双写。同目录且文件 sink 可用时幂等；
      * 目录变化时先建新 sink，成功后替换，失败保留旧 sink。文件 sink 失败但系统
      * sink 可用时，日志仍写入系统日志，返回 false 供调用方记录降级。
+     *
+     * 文件 sink 的 flush 策略：INFO 及以上级别的记录写入后立即 flush，DEBUG 不触发
+     * flush（崩溃时可能丢失尚未 flush 的 DEBUG 尾部）。
      */
     bool init(const std::string& logDir = "logs",
               const std::string& logFileName = "app.log");

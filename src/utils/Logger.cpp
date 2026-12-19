@@ -19,6 +19,9 @@
 #endif
 
 namespace {
+// flush 策略：INFO 及以上级别写入后立即 flush（崩溃不丢尾部）；DEBUG 不触发。
+constexpr spdlog::level::level_enum kFlushOn = spdlog::level::info;
+
 #ifdef __ANDROID__
 constexpr const char* kAndroidTag = "chinese_core";
 #endif
@@ -133,7 +136,7 @@ bool Logger::init(const std::string& logDir, const std::string& logFileName) {
     logger_ = std::move(nextLogger);
     spdlog::set_default_logger(logger_);
     applyLevel(hasLevelOverride_ ? levelOverride_ : spdlog::level::info);
-    spdlog::flush_on(spdlog::level::warn);
+    spdlog::flush_on(kFlushOn);
     initialized_ = true;
     currentLogDir_ = fileReady ? normalizedDir : std::string();
 
@@ -161,7 +164,7 @@ bool Logger::init(const std::string& logDir, const std::string& logFileName) {
             currentLogDir_ = normalizedDir;
             spdlog::set_default_logger(logger_);
             applyLevel(hasLevelOverride_ ? levelOverride_ : spdlog::level::info);
-            spdlog::flush_on(spdlog::level::warn);
+            spdlog::flush_on(kFlushOn);
             LOG_INFO("===== 日志目录切换 =====");
             return true;
         } catch (const std::exception&) {
@@ -175,7 +178,7 @@ bool Logger::init(const std::string& logDir, const std::string& logFileName) {
         currentLogDir_ = normalizedDir;
         spdlog::set_default_logger(logger_);
         applyLevel(hasLevelOverride_ ? levelOverride_ : spdlog::level::info);
-        spdlog::flush_on(spdlog::level::warn);
+        spdlog::flush_on(kFlushOn);
         initialized_ = true;
 #ifndef APP_VERSION
 #define APP_VERSION ""

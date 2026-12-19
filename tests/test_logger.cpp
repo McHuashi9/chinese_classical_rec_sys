@@ -123,6 +123,20 @@ TEST_CASE("Logger 初始化失败后可在有效目录恢复", "[logger]")
     Logger::getInstance().resetForTest();
 }
 
+TEST_CASE("Logger INFO 日志无需显式 flush 即可在文件读到", "[logger]")
+{
+    Logger::getInstance().resetForTest();
+    TempLoggerDir dir("info_flush");
+    REQUIRE(Logger::getInstance().init(dir.path.string()));
+
+    LOG_INFO("info tail before crash");
+    // 不调用 flush：flush_on(info) 保证 INFO 及以上级别写入即落盘。
+    // 若回退为 flush_on(warn) + error 路径显式 flush，本条断言应改为“ERROR 尾行
+    // 可见、INFO 不保证可见”，并同步更新 Logger.h 的 flush 契约与日志文档。
+    CHECK(readFile(dir.filePath()).find("info tail before crash") != std::string::npos);
+    Logger::getInstance().resetForTest();
+}
+
 TEST_CASE("Logger 文件达到轮转阈值后生成 app.1.log", "[logger]")
 {
     Logger::getInstance().resetForTest();
