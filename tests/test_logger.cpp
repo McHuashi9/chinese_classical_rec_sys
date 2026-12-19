@@ -3,10 +3,12 @@
 #include "log_redact.h"
 #include "utils/Logger.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 extern "C" {
 void log_write(int level, const char* message);
@@ -57,6 +59,17 @@ std::string lineContaining(const std::string& content, const std::string& needle
         if (line.find(needle) != std::string::npos) return line;
     }
     return {};
+}
+
+// 目录内全部普通文件名，升序；轮转稳态只应有 app.log + app.1..app.N。
+std::vector<std::string> fileNamesIn(const std::filesystem::path& dir)
+{
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        if (entry.is_regular_file()) names.push_back(entry.path().filename().string());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 }  // namespace
@@ -161,7 +174,7 @@ TEST_CASE("Logger 文件达到轮转阈值后生成 app.1.log", "[logger]")
     REQUIRE(Logger::getInstance().init(dir.path.string()));
 
     // 按 Logger 公开常量构造 (kRotateMaxFiles + 2) × 阈值的数据：足以生成
-    // 第 kRotateMaxFiles 个历史文件并验证淘汰，且用大消息避免逐条小写入的格式开销。
+    // 第 kRotateMaxFiles 个历史文件并触发淘汰，且用大消息避免逐条小写入的格式开销。
     const std::string payload(64 * 1024, 'x');
     const std::size_t targetBytes =
         Logger::kRotateMaxBytes * (Logger::kRotateMaxFiles + 2);
@@ -170,14 +183,25 @@ TEST_CASE("Logger 文件达到轮转阈值后生成 app.1.log", "[logger]")
         LOG_WARN("rotate {} {}", i, payload);
     }
 
-    CHECK(std::filesystem::exists(dir.path / "app.1.log"));
-    CHECK(std::filesystem::exists(dir.path / "app.log"));
-    CHECK(std::filesystem::exists(
-        dir.path / ("app." + std::to_string(Logger::kRotateMaxFiles) + ".log")));
+    // 稳态只保留 app.log + app.1.log … app.<kRotateMaxFiles>.log 共
+    // kRotateMaxFiles + 1 个文件，不产生更高序号；单文件不超阈值，总字节不超
+    // (kRotateMaxFiles + 1) × 阈值。
+    std::vector<std::string> expected = {"app.log"};
+    for (std::size_t i = 1; i <= Logger::kRotateMaxFiles; ++i) {
+        expected.push_back("app." + std::to_string(i) + ".log");
+    }
+    std::sort(expected.begin(), expected.end());
+    CHECK(fileNamesIn(dir.path) == expected);
     CHECK_FALSE(std::filesystem::exists(
         dir.path / ("app." + std::to_string(Logger::kRotateMaxFiles + 1) + ".log")));
-    CHECK(std::filesystem::file_size(dir.path / "app.log") <= Logger::kRotateMaxBytes);
-    CHECK(std::filesystem::file_size(dir.path / "app.1.log") <= Logger::kRotateMaxBytes);
+
+    std::size_t totalBytes = 0;
+    for (const auto& name : expected) {
+        const auto bytes = std::filesystem::file_size(dir.path / name);
+        CHECK(bytes <= Logger::kRotateMaxBytes);
+        totalBytes += bytes;
+    }
+    CHECK(totalBytes <= (Logger::kRotateMaxFiles + 1) * Logger::kRotateMaxBytes);
     Logger::getInstance().resetForTest();
 }
 
