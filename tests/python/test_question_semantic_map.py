@@ -321,6 +321,11 @@ def test_init_rejects_bad_maps_without_touching_target(tmp_path):
          "reason": "改题"}]})
     assert "与登记 old_q_key" in proc.stdout, proc.stdout
 
+    # 3b) 已退休条目错登超大 old_id：不能悄悄把尾部 id 下界顶到该值
+    proc = _run({"schema": 1, "entries": [
+        {"old_id": 999999, "old_q_key": old_k[2], "retired": True, "reason": "删题"}]})
+    assert "疑似登记错误" in proc.stdout, proc.stdout
+
     # 4) 旧题仍在新题库时 remap：旧 q_key 仍被旧题占用
     both_qjson = _write_json(tmp_path / "both.json", [old_rows[0], q1_new])
     map_path = _write_json(tmp_path / "remap_still.json", {"schema": 1, "entries": [

@@ -258,6 +258,14 @@ def build_semantic_plan(entries: list[SemanticEntry], id_map: dict | None,
                     f"old_id={e.old_id}: 旧题仍在新题库中，不能 retired；改题请登记 new_q_key 继承旧 id，删题请先从题库移除")
             else:
                 plan.applied_retire_old_ids.append(e.old_id)
+    # 已退休（旧库无此 id）的条目必须落在旧库历史上界之内，防止错登大 id 顶高尾部下界
+    max_old_id = max(old_by_id, default=0)
+    retire_count = sum(1 for e in entries if e.kind == "retire")
+    for e in entries:
+        if e.kind == "retire" and e.old_id not in old_by_id and e.old_id > max_old_id + retire_count:
+            errors.append(
+                f"old_id={e.old_id}: 不在旧库且大于旧库最大 id={max_old_id} + 退休条目数={retire_count}，"
+                "疑似登记错误或存在未登记的退休 id")
     if errors:
         raise SemanticMapError("\n".join(errors))
     return plan
