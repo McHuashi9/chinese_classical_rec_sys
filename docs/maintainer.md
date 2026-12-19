@@ -169,10 +169,10 @@ bash scripts/project/publish_data.sh
    - 自动把最新 CHANGELOG 的 Added / Changed / Fixed 同步到 `flutter_app/assets/data/announcement.md` 的“版本改动”，并更新 front matter `id`
 3. 人工检查/整理 CHANGELOG 的发布描述；若改动过 CHANGELOG 文案，先跑 `bash scripts/project/sync_announcement.sh X.Y.Z --dry-run` 核对 diff，再重跑 `bash scripts/project/sync_announcement.sh X.Y.Z`。
    - 注意公告“版本改动”按 `### Added|Changed|Fixed` 下的 `- ` 条目逐条抓取，**引用块（`>`）不会进公告**；条目写太长会原样显示在 App 内公告里，压到一两句为宜。
-4. **改完版本号要重新 configure**：根 `CMakeLists.txt` 把 `flutter_app/pubspec.yaml` 登记为配置依赖，桌面端增量构建会自动重新 configure；`flutter_app/android/app/CMakeLists.txt` 由 Gradle 在 `.cxx` 中配置且未登记该依赖，Android 构建前仍需清理 `.cxx`。改完版本号后本地构建/验收前执行：
+4. **改完版本号要重新 configure**：根 `CMakeLists.txt` 与 `flutter_app/android/app/CMakeLists.txt` 都把 `flutter_app/pubspec.yaml` 登记为配置依赖，CMake 构建被触发时会重新 configure。Gradle 未把 `pubspec.yaml` 计入 `externalNativeBuild` 输入，Android 增量构建仍可能跳过 CMake 而沿用 `.cxx` 里的旧版本号，表现为 APK `versionName` 已是新版本、原生启动横幅仍是旧版本。改完版本号后本地构建/验收前执行：
 
    ```bash
-   rm -rf flutter_app/android/app/.cxx
+   rm -rf flutter_app/android/app/.cxx   # Android 增量构建仍显示旧版本横幅时执行
    cmake --build build -j$(nproc) --target chinese_core
    strings build/libchinese_core.so | grep -x 'X.Y.Z'   # 应输出新版本号；库内另含 SQLite 版本串
    ```

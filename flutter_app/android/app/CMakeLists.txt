@@ -5,8 +5,10 @@ set(CMAKE_CXX_STANDARD 17)
 # 告警开关（NDK 为 Clang，告警即错误）
 add_compile_options(-Wall -Wextra -Werror)
 
-# 从 pubspec.yaml 读取版本号，唯一源
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../flutter_app/pubspec.yaml" _PUBSPEC)
+# 从 pubspec.yaml 读取版本号，唯一源；登记为配置依赖，pubspec 变更后增量构建自动重新 configure
+set(PUBSPEC_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../../../flutter_app/pubspec.yaml")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PUBSPEC_FILE}")
+file(READ "${PUBSPEC_FILE}" _PUBSPEC)
 string(REGEX MATCH "version: ([0-9]+\\.[0-9]+\\.[0-9]+)" _ ${_PUBSPEC})
 set(APP_VERSION ${CMAKE_MATCH_1})
 
