@@ -100,10 +100,10 @@ class ArticleDetailPage extends StatelessWidget {
                       backgroundColor:
                           context.accent.withAlpha(isDark ? 40 : 20),
                       side: BorderSide(color: context.accent),
-                      labelStyle: TextStyle(
-                        color: context.accent,
-                        fontSize: 12,
-                      ),
+                      labelStyle: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: context.accent),
                     ),
                 ],
               ),

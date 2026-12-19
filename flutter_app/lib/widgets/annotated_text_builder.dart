@@ -13,6 +13,7 @@ class AnnotatedTextBuilder {
     Color accentColor = AppTheme.vermilion,
     bool translationActive = false,
   }) {
+    // 注释标号与译文相对正文的局部比例：标号 0.75×、译文 0.9×。
     final markerStyle = baseStyle.copyWith(
       color: accentColor,
       fontSize: baseStyle.fontSize != null ? baseStyle.fontSize! * 0.75 : null,

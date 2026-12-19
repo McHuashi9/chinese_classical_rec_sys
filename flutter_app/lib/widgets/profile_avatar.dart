@@ -31,6 +31,7 @@ class ProfileAvatar extends StatelessWidget {
         firstChar,
         style: TextStyle(
           color: foreground,
+          // 首字字号随头像半径按比例缩放。
           fontSize: radius * 0.9,
           fontWeight: FontWeight.w600,
         ),

@@ -70,6 +70,7 @@ class _RadarChartState extends State<RadarChart>
                 labels: abilityLabels,
                 progress: _anim.value,
                 accentColor: accent,
+                successColor: context.success,
                 borderColor: colors.border,
                 borderLightColor: colors.borderLight,
                 inkSecondaryColor: colors.inkSecondary,
@@ -93,6 +94,7 @@ class _RadarChartPainter extends CustomPainter {
   final List<String> labels;
   final double progress;
   final Color accentColor;
+  final Color successColor;
   final Color borderColor;
   final Color borderLightColor;
   final Color inkSecondaryColor;
@@ -103,6 +105,7 @@ class _RadarChartPainter extends CustomPainter {
     required this.labels,
     required this.progress,
     required this.accentColor,
+    required this.successColor,
     required this.borderColor,
     required this.borderLightColor,
     required this.inkSecondaryColor,
@@ -199,14 +202,14 @@ class _RadarChartPainter extends CustomPainter {
         canvas,
         overlayPath,
         Paint()
-          ..color = AppTheme.stoneGreen
+          ..color = successColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
 
       // overlay data points：空心环点，与能力的实心点成对
       final overlayPointPaint = Paint()
-        ..color = AppTheme.stoneGreen
+        ..color = successColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5;
       for (int i = 0; i < abilityCount; i++) {
@@ -305,7 +308,7 @@ class _RadarChartPainter extends CustomPainter {
       canvas,
       _diamond(Offset(difficultyX, legendY), markerRadius),
       Paint()
-        ..color = AppTheme.stoneGreen
+        ..color = successColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
       dash: 3,
@@ -333,6 +336,7 @@ class _RadarChartPainter extends CustomPainter {
   }
 
   TextStyle get _labelStyle => TextStyle(
+        // 轴标签与图例按设计固定 11px（Canvas 绘制，不随正文字号缩放）。
         fontSize: 11,
         fontFamily: AppTheme.fontUI,
         color: inkSecondaryColor,
@@ -382,6 +386,7 @@ class _RadarChartPainter extends CustomPainter {
       old.overlayValues != overlayValues ||
       old.labels != labels ||
       old.accentColor != accentColor ||
+      old.successColor != successColor ||
       old.borderColor != borderColor ||
       old.borderLightColor != borderLightColor ||
       old.inkSecondaryColor != inkSecondaryColor;

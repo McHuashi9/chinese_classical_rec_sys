@@ -111,6 +111,8 @@ class AnnotationPopup extends StatelessWidget {
                                       const SizedBox(width: 4),
                                       Text(
                                         '〔$number〕',
+                                        // 编号小标是注释的局部语义尺寸（11px 基准），
+                                        // 随 fontScale 缩放，不另立 textTheme 层级。
                                         style: TextStyle(
                                           fontSize: 11 * fontScale,
                                           color: secondaryColor,
@@ -122,10 +124,10 @@ class AnnotationPopup extends StatelessWidget {
                               else
                                 Text(
                                   '注释 [$number]',
-                                  style: TextStyle(
-                                    fontSize: 12 * fontScale,
-                                    color: accentColor,
-                                  ),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(color: accentColor),
                                 ),
                               const SizedBox(width: 8),
                               GestureDetector(
@@ -160,6 +162,7 @@ class AnnotationPopup extends StatelessWidget {
                                     if (entry.headword.isNotEmpty)
                                       Text(
                                         entry.headword,
+                                        // 多条注释时词头相对正文略小（0.92×），随正文字号缩放。
                                         style: TextStyle(
                                           fontSize: bodyFontSize * 0.92,
                                           fontWeight: FontWeight.w600,

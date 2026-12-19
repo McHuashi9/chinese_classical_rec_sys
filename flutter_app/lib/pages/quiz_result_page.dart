@@ -354,7 +354,10 @@ class _OptionTile extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               '你的选择',
-              style: TextStyle(fontSize: 12, color: borderColor),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelSmall
+                  ?.copyWith(color: borderColor),
             ),
           ],
           if (isCorrect) ...[

@@ -539,10 +539,9 @@ class _QuizPageState extends State<QuizPage> {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          color: context.accent,
-        ),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: context.accent,
+            ),
       ),
     );
   }
@@ -598,6 +597,7 @@ class _QuizPageState extends State<QuizPage> {
                         // 合法例外：透明用于未选中选项的圆形占位。
                         color: selected ? context.accent : Colors.transparent,
                       ),
+                      // 字母徽章与固定 22×22 圆形绑定，字号不随 fontScale 缩放。
                       child: Text(
                         String.fromCharCode(0x41 + i),
                         style: TextStyle(

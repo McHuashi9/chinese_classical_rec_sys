@@ -26,7 +26,7 @@ class EmptyState extends StatelessWidget {
           CustomPaint(
             size: const Size(56, 40),
             painter: _ScrollEmblemPainter(
-              accent: theme.colorScheme.primary,
+              accent: context.accent,
               ink: secondary,
             ),
           ),

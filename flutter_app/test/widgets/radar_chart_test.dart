@@ -101,8 +101,57 @@ void main() {
     expect(
       canvas.pathPaints.where((p) =>
           p.style == PaintingStyle.fill &&
-          p.color == AppTheme.stoneGreen.withAlpha(38)),
+          p.color.toARGB32() ==
+              AppTheme.stoneGreen.withAlpha(38).toARGB32()),
       isEmpty,
+    );
+  });
+
+  testWidgets('难度轮廓与图例取主题 success 语义色（跟随 AppColors 扩展）',
+      (tester) async {
+    const customSuccess = Color(0xFF123456);
+    const size = Size(280, 250);
+    final theme = AppTheme.lightTheme(ScreenSize.medium, 1.0,
+            accentColor: AppTheme.vermilion)
+        .copyWith(extensions: [
+      AppColors.light.copyWith(success: customSuccess),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      theme: theme,
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: size.width,
+            height: size.height,
+            child: RadarChart(
+              targetValues: List.filled(abilityCount, 0.5),
+              overlayValues: List.filled(abilityCount, 0.5),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final cp = tester.widget<CustomPaint>(find.descendant(
+      of: find.byType(RadarChart),
+      matching: find.byType(CustomPaint),
+    ));
+    final canvas = _RecordingCanvas();
+    cp.painter!.paint(canvas, size);
+
+    expect(
+      canvas.pathPaints.where((p) =>
+          p.style == PaintingStyle.stroke &&
+          p.color.toARGB32() == customSuccess.toARGB32()),
+      isNotEmpty,
+      reason: '难度虚线轮廓与图例应使用 context.success',
+    );
+    expect(
+      canvas.pathPaints.where((p) =>
+          p.color.toARGB32() == AppTheme.stoneGreen.toARGB32()),
+      isEmpty,
+      reason: '不得硬编码 stoneGreen 绕过主题 success',
     );
   });
 }

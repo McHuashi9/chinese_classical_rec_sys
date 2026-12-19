@@ -267,7 +267,7 @@ class _ReadingFrameState extends State<ReadingFrame> {
           widget.viewData.annotations,
           bodyStyle.copyWith(color: textColor),
           isDark: widget.viewData.isDark,
-          accentColor: Theme.of(ctx).colorScheme.primary,
+          accentColor: ctx.accent,
           translationActive: translationActive,
         );
 
@@ -349,7 +349,7 @@ class _ReadingFrameState extends State<ReadingFrame> {
         Icons.translate,
         size: 20,
         color: widget.viewData.showTranslation
-            ? Theme.of(context).colorScheme.primary
+            ? context.accent
             : context.appColors.inkSecondary,
       ),
     );

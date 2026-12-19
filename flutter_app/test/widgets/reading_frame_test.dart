@@ -4,12 +4,14 @@ import 'package:provider/provider.dart';
 import 'package:chinese_classical_rec_sys/models/reading_view_data.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
 import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
+import 'package:chinese_classical_rec_sys/theme/theme.dart';
 import 'package:chinese_classical_rec_sys/widgets/reading_frame.dart';
 
 void main() {
   Widget wrap(ReadingViewData data, SettingsController settings,
-      {VoidCallback? onStartQuiz}) {
+      {VoidCallback? onStartQuiz, ThemeData? theme}) {
     return MaterialApp(
+      theme: theme,
       home: ChangeNotifierProvider<SettingsController>.value(
         value: settings,
         child: Scaffold(
@@ -30,6 +32,8 @@ void main() {
     int elapsedSeconds = 0,
     List<int> pendingReadTextIds = const [],
     VoidCallback? onComplete,
+    List<String> pages = const ['第一页原文内容', '第二页原文内容'],
+    Map<int, String> annotations = const {},
   }) {
     return ReadingViewData(
       text: ChineseText(
@@ -40,14 +44,14 @@ void main() {
         content: '原文内容\n\n第二段原文内容',
         charCount: charCount,
       ),
-      pages: const ['第一页原文内容', '第二页原文内容'],
+      pages: pages,
       currentPage: 0,
       totalPages: 2,
       formattedTime: '00:00',
       isDark: false,
       elapsedSeconds: elapsedSeconds,
       alreadyTracked: false,
-      annotations: const {},
+      annotations: annotations,
       showTranslation: showTranslation,
       pendingReadTextIds: pendingReadTextIds,
       onToggleTranslation: onToggle,
@@ -277,4 +281,40 @@ void main() {
     await tester.tap(find.text('做题'));
     expect(tapped, isTrue);
   });
+
+  testWidgets('自定义强调色：注释标记与译文按钮跟随 context.accent', (tester) async {
+    const customAccent = Color(0xFF3A6B8C);
+    final settings = SettingsController();
+    final data = buildViewData(
+      showTranslation: true,
+      onToggle: () {},
+      onPaginate: (w, h) {},
+      pages: const ['第一页〔1〕原文内容', '第二页原文内容'],
+      annotations: const {1: '词：义'},
+    );
+    await tester.pumpWidget(wrap(
+      data,
+      settings,
+      theme: AppTheme.lightTheme(ScreenSize.medium, 1.0,
+          accentColor: customAccent),
+    ));
+    await tester.pump();
+
+    final translateIcon = tester.widget<Icon>(find.byIcon(Icons.translate));
+    expect(translateIcon.color, customAccent);
+    final body = tester.widget<Text>(find.byWidgetPredicate(
+      (w) => w is Text && w.textSpan != null,
+    ));
+    expect(_findSpan(body.textSpan!, '〔1〕')?.style?.color, customAccent);
+  });
+}
+
+TextSpan? _findSpan(InlineSpan span, String text) {
+  if (span is! TextSpan) return null;
+  if (span.text == text) return span;
+  for (final child in span.children ?? const <InlineSpan>[]) {
+    final hit = _findSpan(child, text);
+    if (hit != null) return hit;
+  }
+  return null;
 }
