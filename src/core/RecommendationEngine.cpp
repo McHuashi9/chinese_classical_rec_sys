@@ -2,14 +2,25 @@
 #include "core/MathUtils.h"
 #include "utils/FeatureExtractor.h"
 #include "utils/Logger.h"
-#include <cmath>
+#include <array>
 #include <algorithm>
 
-RecommendationEngine::RecommendationEngine() {}
+namespace {
 
-double RecommendationEngine::gaussian(double x) const {
-    return math_utils::gaussian(x);
+// CRITIC 权重全为正 ⇒ 加权和（weightSum）恒大于 0，归一化不需要回落防御
+constexpr bool allCriticWeightsPositive()
+{
+    for (int j = 0; j < kNumDims; ++j) {
+        if (!(Config::CRITIC_WEIGHTS[j] > 0.0)) return false;
+    }
+    return true;
 }
+static_assert(allCriticWeightsPositive(),
+              "Config::CRITIC_WEIGHTS 必须全为正，weightSum 恒大于 0");
+
+}  // namespace
+
+RecommendationEngine::RecommendationEngine() {}
 
 double RecommendationEngine::calculateDifficultyGap(const User& user, const Text& text) const {
     // 公式20: δ = Σ_{j=1}^{10} w'_j · (d̂_j - u_j)
@@ -17,16 +28,15 @@ double RecommendationEngine::calculateDifficultyGap(const User& user, const Text
     // 避免推荐集中于用户已答过题的维度
     auto features = FeatureExtractor::getNormalizedFeatures(text);
 
-    double raw[10];
+    std::array<double, kNumDims> raw{};
     double weightSum = 0.0;
-    for (int j = 0; j < 10; j++) {
+    for (int j = 0; j < kNumDims; j++) {
         raw[j] = Config::CRITIC_WEIGHTS[j] * (user.getQuizCount(j) > 0 ? Config::QUIZ_WEIGHT_FACTOR : 1.0);
         weightSum += raw[j];
     }
-    if (weightSum <= 0.0) weightSum = 1.0;
 
     double delta = 0.0;
-    for (int j = 0; j < 10; j++) {
+    for (int j = 0; j < kNumDims; j++) {
         double d_j = features[j];
         double u_j = user.getAbility(j);  // 用户能力已在[0,1]范围
         delta += (raw[j] / weightSum) * (d_j - u_j);
@@ -38,15 +48,7 @@ double RecommendationEngine::calculateDifficultyGap(const User& user, const Text
 double RecommendationEngine::calculateProbability(const User& user, const Text& text) const {
     // 公式19: P_diff = exp(-(δ - δ*)² / 2σ²)
     double delta = calculateDifficultyGap(user, text);
-    return gaussian(delta - Config::DELTA_STAR);
-}
-
-double RecommendationEngine::calculateLearningGain(double d_j, double u_j) const {
-    return math_utils::calculateLearningGain(d_j, u_j);
-}
-
-double RecommendationEngine::calculateDynamicLearningRate(double avgAbility) const {
-    return math_utils::calculateDynamicLearningRate(avgAbility, Config::ETA);
+    return math_utils::gaussian(delta - Config::DELTA_STAR);
 }
 
 std::vector<std::pair<int, double>> RecommendationEngine::recommend(

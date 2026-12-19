@@ -1,8 +1,9 @@
 #ifndef USER_H
 #define USER_H
 
-#include <string>
+#include "core/Config.h"
 #include <array>
+#include <string>
 #include <ctime>
 
 /**
@@ -90,10 +91,10 @@ public:
     void incrementQuizCount(int index);
 
 private:
-    std::array<double, 10> abilities;      // d1-d10 当前能力
-    std::array<double, 10> baseAbilities;  // d1-d10 基础能力（遗忘极慢）
+    std::array<double, kNumDims> abilities;      // d1-d10 当前能力
+    std::array<double, kNumDims> baseAbilities;  // d1-d10 基础能力（遗忘极慢）
     double eta;                            // 悟性 η（答题效应动态调整）
-    std::array<int, 10> quizCounts;        // d1-d10 累计答题次数 N_j
+    std::array<int, kNumDims> quizCounts;        // d1-d10 累计答题次数 N_j
     time_t lastReadTime;                   // 最后阅读时间戳
 };
 

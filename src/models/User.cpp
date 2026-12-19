@@ -9,14 +9,14 @@ User::User() : abilities{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}},
                 eta(Config::ETA), quizCounts{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, lastReadTime(0) {}
 
 void User::setAbility(int index, double value) {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         // 能力值范围约束：[0, 1] (论文定义)
         abilities[index] = std::clamp(value, 0.0, 1.0);
     }
 }
 
 double User::getAbility(int index) const {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         return abilities[index];
     }
     return 0.0;
@@ -26,7 +26,7 @@ double User::getAbility(int index) const {
 
 double User::getAverageAbility() const {
     double sum = std::accumulate(abilities.begin(), abilities.end(), 0.0);
-    return sum / 10.0;
+    return sum / static_cast<double>(kNumDims);
 }
 
 bool User::hasAnyNonDefaultField() const {
@@ -61,13 +61,13 @@ void User::setLastReadTime(time_t time) {
 }
 
 void User::setBaseAbility(int index, double value) {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         baseAbilities[index] = std::clamp(value, 0.0, 1.0);
     }
 }
 
 double User::getBaseAbility(int index) const {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         return baseAbilities[index];
     }
     return 0.0;
@@ -82,20 +82,20 @@ double User::getEta() const {
 }
 
 void User::setQuizCount(int index, int value) {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         quizCounts[index] = std::max(0, value);
     }
 }
 
 int User::getQuizCount(int index) const {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         return quizCounts[index];
     }
     return 0;
 }
 
 void User::incrementQuizCount(int index) {
-    if (index >= 0 && index < 10) {
+    if (index >= 0 && index < kNumDims) {
         quizCounts[index]++;
     }
 }

@@ -1,6 +1,10 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+// 能力/难度向量维度数（论文 10 维）。内部循环与 std::array 统一用它；
+// C ABI 定长数组与 CRITIC_WEIGHTS 长度由 static_assert 绑定。
+inline constexpr int kNumDims = 10;
+
 /**
  * @brief 算法参数配置
  * 
@@ -56,5 +60,10 @@ struct Config {
         0.09677074926102798    // d10 语义复杂度
     };
 };
+
+// 维度常量与 CRITIC 权重表长度绑定：改动任一处不一致即编译失败。
+static_assert(kNumDims == static_cast<int>(sizeof(Config::CRITIC_WEIGHTS) /
+                                            sizeof(Config::CRITIC_WEIGHTS[0])),
+              "kNumDims 必须等于 Config::CRITIC_WEIGHTS 的元素个数");
 
 #endif

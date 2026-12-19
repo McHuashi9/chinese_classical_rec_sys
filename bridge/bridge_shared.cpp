@@ -65,7 +65,7 @@ void fillQuestionRow(const Row& row, QuestionData& out)
 
 void user_to_c(const User& src, UserData* dst)
 {
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < kNumDims; i++) {
         dst->abilities[i] = src.getAbility(i);
         dst->base_abilities[i] = src.getBaseAbility(i);
         dst->quiz_counts[i] = src.getQuizCount(i);
@@ -76,7 +76,7 @@ void user_to_c(const User& src, UserData* dst)
 
 void c_to_user(const UserData* src, User& dst)
 {
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < kNumDims; i++) {
         dst.setAbility(i, src->abilities[i]);
         dst.setBaseAbility(i, src->base_abilities[i]);
         dst.setQuizCount(i, src->quiz_counts[i]);

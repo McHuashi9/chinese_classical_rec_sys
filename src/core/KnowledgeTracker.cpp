@@ -10,18 +10,6 @@
 KnowledgeTracker::KnowledgeTracker(LearningIncrementRepository* incrementRepo)
     : incrementRepo(incrementRepo) {}
 
-double KnowledgeTracker::gaussian(double x) const {
-    return math_utils::gaussian(x);
-}
-
-double KnowledgeTracker::calculateDynamicLearningRate(double avgAbility) const {
-    return math_utils::calculateDynamicLearningRate(avgAbility, Config::ETA);
-}
-
-double KnowledgeTracker::calculateLearningGain(double d_j, double u_j) const {
-    return math_utils::calculateLearningGain(d_j, u_j);
-}
-
 double KnowledgeTracker::calculateForgettingFactor(double deltaDays) const {
     // 公式18: ψ(Δt) = (1 + Δt/τ)^(-c)
     if (deltaDays <= 0) {
@@ -61,12 +49,12 @@ void KnowledgeTracker::applyReadEffect(User& user, const Text& text, double read
     auto features = FeatureExtractor::getNormalizedFeatures(text);
     
     // 对每个维度应用阅读效应，计算增量并记录
-    for (int j = 0; j < 10; j++) {
+    for (int j = 0; j < kNumDims; j++) {
         double u_j = user.getAbility(j);
         double d_j = features[j];
         
         // 计算学习增益 g_j
-        double g_j = calculateLearningGain(d_j, u_j);
+        double g_j = math_utils::calculateLearningGain(d_j, u_j);
         
         // 计算能力增量 Δu_j
         double delta = eta_t * g_j * (1.0 - u_j);
@@ -110,7 +98,7 @@ void KnowledgeTracker::applyQuizEffect(User& user, const Text& text,
     int applied = 0;
 
     for (int j : uniqueDims) {
-        if (j < 0 || j >= 10) {
+        if (j < 0 || j >= kNumDims) {
             LOG_WARN("答题效应: 维度越界 {}", j);
             continue;
         }
@@ -196,15 +184,15 @@ void KnowledgeTracker::applyForgettingEffect(User& user, time_t currentTime) con
     }
     
     // 单次遍历按维度分区（O(n) 替代原 O(10*n)）
-    std::array<std::vector<LearningIncrement>, 10> dimGroups;
+    std::array<std::vector<LearningIncrement>, kNumDims> dimGroups;
     for (const auto& inc : allIncrements) {
-        if (inc.dimension >= 1 && inc.dimension <= 10) {
+        if (inc.dimension >= 1 && inc.dimension <= kNumDims) {
             dimGroups[inc.dimension - 1].push_back(inc);
         }
     }
     
     // 对每个维度计算当前能力
-    for (int j = 0; j < 10; j++) {
+    for (int j = 0; j < kNumDims; j++) {
         double currentAbility = calculateCurrentAbility(user, j, dimGroups[j], currentTime);
         user.setAbility(j, currentAbility);
     }
@@ -221,7 +209,7 @@ int KnowledgeTracker::pruneOldIncrements(User& user, time_t currentTime) const {
     std::vector<LearningIncrement> allIncrements = incrementRepo->getAllIncrements(userId_);
     
     std::vector<int> toDelete;
-    std::array<double, 10> baseAbilityAdditions = {0};
+    std::array<double, kNumDims> baseAbilityAdditions = {0};
     
     for (const auto& inc : allIncrements) {
         // 计算时间差（天数）
@@ -234,7 +222,7 @@ int KnowledgeTracker::pruneOldIncrements(User& user, time_t currentTime) const {
         // 如果遗忘因子低于阈值，合并到基础能力并标记删除
         if (psi < Config::PSI_MIN) {
             int dimIndex = inc.dimension - 1;  // 转换为0-based索引
-            if (dimIndex >= 0 && dimIndex < 10) {
+            if (dimIndex >= 0 && dimIndex < kNumDims) {
                 // 遗忘后的增量值
                 double forgottenDelta = inc.delta * psi;
                 baseAbilityAdditions[dimIndex] += forgottenDelta;
@@ -247,7 +235,7 @@ int KnowledgeTracker::pruneOldIncrements(User& user, time_t currentTime) const {
     }
     
     // 更新基础能力（负增量也合并——quiz 答错拉低能力同样会被遗忘吸收）
-    for (int j = 0; j < 10; j++) {
+    for (int j = 0; j < kNumDims; j++) {
         if (baseAbilityAdditions[j] != 0.0) {
             double newBase = user.getBaseAbility(j) + baseAbilityAdditions[j];
             user.setBaseAbility(j, std::clamp(newBase, 0.0, 1.0));

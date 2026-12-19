@@ -75,6 +75,16 @@ static_assert(sizeof(QuestionData) == 6248, "QuestionData ABI 尺寸不符，检
 static_assert(sizeof(ReviewItemData) == 24, "ReviewItemData ABI 尺寸不符，检查 #pragma pack");
 static_assert(sizeof(ProfileData) == 88, "ProfileData ABI 尺寸不符，检查 #pragma pack");
 
+// 维度常量与 C ABI 定长数组绑定：C ABI 数组不变时 kNumDims 不得漂移
+static_assert(sizeof(UserData{}.abilities) == sizeof(double) * kNumDims,
+              "UserData.abilities 长度必须等于 kNumDims");
+static_assert(sizeof(UserData{}.base_abilities) == sizeof(double) * kNumDims,
+              "UserData.base_abilities 长度必须等于 kNumDims");
+static_assert(sizeof(UserData{}.quiz_counts) == sizeof(int) * kNumDims,
+              "UserData.quiz_counts 长度必须等于 kNumDims");
+static_assert(sizeof(TextDetail{}.difficulties) == sizeof(double) * kNumDims,
+              "TextDetail.difficulties 长度必须等于 kNumDims");
+
 // ─── 跨域共享 helper（全部定义于 bridge_shared.cpp） ────────────────────────────
 
 /**

@@ -116,14 +116,14 @@ bool UserRepository::initTable() {
                       "ALTER TABLE user ADD COLUMN initialized INTEGER NOT NULL DEFAULT 0;");
 
         // 迁移：添加基础能力字段
-        for (int i = 1; i <= 10; ++i) {
+        for (int i = 1; i <= kNumDims; ++i) {
             const std::string suffix = std::to_string(i) + "_base_ability";
             addUserColumn("d" + suffix,
                           "ALTER TABLE user ADD COLUMN d" + suffix + " REAL DEFAULT 0.0;");
         }
         // 迁移：悟性 η 与累计答题次数 N_j（答题效应，论文§5.3）
         addUserColumn("eta", "ALTER TABLE user ADD COLUMN eta REAL DEFAULT 0.08;");
-        for (int i = 1; i <= 10; ++i) {
+        for (int i = 1; i <= kNumDims; ++i) {
             const std::string suffix = std::to_string(i) + "_quiz_count";
             addUserColumn("d" + suffix,
                           "ALTER TABLE user ADD COLUMN d" + suffix + " INTEGER DEFAULT 0;");
@@ -252,7 +252,7 @@ bool UserRepository::getUser(User& user, int userId) {
 
     // 与旧回调语义一致：只覆盖非 NULL 列，NULL 列保留调用方传入的 User 状态。
     const Row& row = rows[0];
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kNumDims; ++i) {
         const std::string suffix = std::to_string(i + 1);
         const std::string ability = "d" + suffix + "_ability";
         if (!row.isNull(ability)) user.setAbility(i, row.real(ability));
@@ -275,14 +275,14 @@ bool UserRepository::saveUser(const User& user, int userId) {
     // 占位符只需一份（id + 32 能力列），避免手写两遍参数列表错位（N-x）
     std::vector<SqlParam> params;
     params.emplace_back(userId);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kNumDims; ++i) {
         params.emplace_back(user.getAbility(i));
     }
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kNumDims; ++i) {
         params.emplace_back(user.getBaseAbility(i));
     }
     params.emplace_back(user.getEta());
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kNumDims; ++i) {
         params.emplace_back(user.getQuizCount(i));
     }
     // last_read_time 为 INTEGER 列：按 int64 绑定避免 double 精度回环（>2^53 的秒级值会丢低位）

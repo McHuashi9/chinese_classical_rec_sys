@@ -250,7 +250,7 @@ extern "C" CHINESE_CORE_EXPORT int user_init_apply(const int* qids, const int* c
             return BRIDGE_ERR_GENERIC;
         }
         for (int d : item.dims) {
-            if (d < 0 || d >= 10) {
+            if (d < 0 || d >= kNumDims) {
                 LOG_WARN("bridge: user_init_apply 维度越界 qid={} d={}", qid, d);
                 return BRIDGE_ERR_GENERIC;
             }

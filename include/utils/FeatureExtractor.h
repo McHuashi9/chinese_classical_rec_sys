@@ -1,8 +1,9 @@
 #ifndef FEATURE_EXTRACTOR_H
 #define FEATURE_EXTRACTOR_H
 
-#include <vector>
+#include "core/Config.h"
 #include "models/Text.h"
+#include <array>
 
 /**
  * @brief 特征提取工具类
@@ -28,9 +29,9 @@ public:
      * @brief 从 Text 对象提取 10 维标准化特征向量
      * 
      * @param text 文本对象
-     * @return std::vector<double> 包含 10 个标准化特征的向量（已在 Python 预处理阶段标准化到 [0,1]）
+     * @return std::array<double, kNumDims> 标准化特征（已在 Python 预处理阶段标准化到 [0,1]）
      */
-    static std::vector<double> getNormalizedFeatures(const Text& text);
+    static std::array<double, kNumDims> getNormalizedFeatures(const Text& text);
 };
 
 #endif

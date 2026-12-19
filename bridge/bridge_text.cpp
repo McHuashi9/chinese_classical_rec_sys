@@ -60,7 +60,7 @@ extern "C" CHINESE_CORE_EXPORT int text_get_detail(int id, TextDetail* out)
                  content.size(), sizeof(out->content) - 1, contentWritten);
     }
     out->char_count = text.getCharCount();
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < kNumDims; i++) {
         out->difficulties[i] = text.getDifficulty(i);
     }
     return BRIDGE_OK;

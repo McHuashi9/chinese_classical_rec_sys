@@ -118,7 +118,7 @@ int prepareQuizAnswer(int questionId, int userChoice, const char* caller,
         while (std::getline(ss, tok, ',')) {
             if (tok.empty()) continue;
             const int dim = std::atoi(tok.c_str());
-            if (dim < 0 || dim >= 10) {
+            if (dim < 0 || dim >= kNumDims) {
                 LOG_WARN("bridge: {} 维度越界 question_id={} dim={}", caller, questionId, dim);
                 return BRIDGE_ERR_GENERIC;
             }
@@ -282,14 +282,14 @@ extern "C" CHINESE_CORE_EXPORT int tracker_apply_quiz_batch(
     User cppUser;
     c_to_user(user, cppUser);
     std::vector<int> correct(static_cast<size_t>(count), 0);
-    std::vector<double> abilityBefore(static_cast<size_t>(count) * 10, 0.0);
+    std::vector<double> abilityBefore(static_cast<size_t>(count) * kNumDims, 0.0);
 
     SqlTransaction tx(S().db.get(), "BEGIN IMMEDIATE");
     if (!tx.ok()) return BRIDGE_ERR_GENERIC;
     bool ok = true;
     for (int i = 0; i < count && ok; i++) {
-        for (int dim = 0; dim < 10; dim++) {
-            abilityBefore[static_cast<size_t>(i) * 10 + dim] = cppUser.getAbility(dim);
+        for (int dim = 0; dim < kNumDims; dim++) {
+            abilityBefore[static_cast<size_t>(i) * kNumDims + dim] = cppUser.getAbility(dim);
         }
         correct[static_cast<size_t>(i)] =
             (user_choices[i] == items[static_cast<size_t>(i)].answerIndex) ? 1 : 0;
