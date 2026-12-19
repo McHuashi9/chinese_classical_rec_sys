@@ -40,14 +40,17 @@ from feature_normalization import FEATURE_KEYS, percentile_normalize
 if sys.stdout.encoding != 'utf-8':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
-# 数据库路径
-DB_PATH = "build/data/classical.db"
+# 仓库根：默认路径全部锚定脚本位置，进程可从任意 cwd 调用
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# 数据库路径（默认产物）
+DB_PATH = str(PROJECT_ROOT / "build/data/classical.db")
 
 # 数据路径（应用数据源）
-TEXTBOOK_DIR = "articles/textbook"
-ANTHOLOGY_DIR = "articles/anthology"
+TEXTBOOK_DIR = str(PROJECT_ROOT / "articles/textbook")
+ANTHOLOGY_DIR = str(PROJECT_ROOT / "articles/anthology")
 # 特征文件（文章特征，数据管线产出）
-FEATURES_FILE = "scripts/project/features.json"
+FEATURES_FILE = str(PROJECT_ROOT / "scripts/project/features.json")
 
 
 def extract_original_text(content: str) -> str:
@@ -523,10 +526,6 @@ def main():
                     help="题库 JSON 路径（默认 build/data/questions.json，与 --db 路径无关）；"
                          "自定义 --db 时显式给出，避免库与题库来自两个批次")
     args = ap.parse_args()
-
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(os.path.dirname(script_dir))
-    os.chdir(project_root)
 
     id_map = None
     if args.id_map:

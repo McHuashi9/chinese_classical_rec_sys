@@ -10,7 +10,8 @@
 4. 负向：目标库原本不存在时，失败不产生任何库文件；
 5. check_content_db.py 新增的 foreign_key_check 闸门：悬空外键库必须 FAIL，
    干净库必须打印 OK 5/6 且整体 PASS；
-6. CLI 入口：--questions-json 正向 + 未显式给出时默认查找行为向后兼容。
+6. CLI 入口：--questions-json 正向 + 未显式给出时默认查找行为向后兼容；
+   默认路径锚定脚本位置，从任意 cwd 调用均可建库。
 
 用法（必须用仓库 venv；系统 python3 无 numpy）：
     venv/bin/python3 tests/python/test_init_data_transaction.py
@@ -44,10 +45,10 @@ INJECT_TEXT_LIMIT = 250
 
 
 @contextlib.contextmanager
-def _repo_cwd():
-    """init_data 用相对路径读 articles//features.json，测试期间切到仓库根。"""
+def _cwd(path):
+    """在指定 cwd 下执行；用于验证建库不依赖调用目录。"""
     old = os.getcwd()
-    os.chdir(ROOT)
+    os.chdir(path)
     try:
         yield
     finally:
@@ -174,7 +175,7 @@ def _assert_matches_reference(db_path, label: str) -> None:
 def _build_reference_copy(tmp_path: Path, name: str = "base.db") -> Path:
     """用 init_data 正常建一个库（作为后续负向用例的运行前状态）。"""
     db = tmp_path / name
-    with _repo_cwd():
+    with _cwd(tmp_path):
         ok = init_data.init_database(str(db), _load_id_map(), str(QJSON))
     assert ok is True, "基线库构建失败"
     _assert_clean(db, "基线库")
@@ -191,7 +192,7 @@ def _run_check_content_db(db_path: Path, ver_path: Path):
 def test_success_build_and_match_reference(tmp_path):
     """成功建库正确，且与入库库三向映射 0 失配。"""
     db = tmp_path / "success.db"
-    with _repo_cwd():
+    with _cwd(tmp_path):
         ok = init_data.init_database(str(db), _load_id_map(), str(QJSON))
     assert ok is True, "建库返回 False"
     assert db.is_file(), "目标库不存在"
@@ -212,7 +213,7 @@ def test_failure_leaves_target_byte_identical(tmp_path):
     before_snapshot = _snapshot(target)
     before_counts = _counts(target)
 
-    with _repo_cwd(), _inject_write_failure():
+    with _cwd(tmp_path), _inject_write_failure():
         ok = init_data.init_database(str(target), _load_id_map(), str(QJSON))
 
     assert ok is False, "注入故障后 init_database 应返回 False"
@@ -235,7 +236,7 @@ def test_failure_on_absent_target_creates_nothing(tmp_path):
     """目标库原本不存在时，失败不产生任何库文件（含 .tmp）。"""
     target = tmp_path / "absent.db"
     assert not target.exists()
-    with _repo_cwd(), _inject_write_failure():
+    with _cwd(tmp_path), _inject_write_failure():
         ok = init_data.init_database(str(target), _load_id_map(), str(QJSON))
     assert ok is False, "注入故障后 init_database 应返回 False"
     assert not target.exists(), "失败后不应创建目标库"
@@ -247,12 +248,12 @@ def test_cli_questions_json_and_default_lookup(tmp_path):
     id_map_arg = ["--id-map", str(ID_MAP_JSON)] if ID_MAP_JSON.is_file() else []
     ref_q = _counts(REFERENCE_DB)[1] if REFERENCE_DB.is_file() else None
 
-    # 1) 显式 --questions-json
+    # 1) 显式 --questions-json；进程 cwd 不在仓库根，默认/显式路径都应正常
     db_explicit = tmp_path / "cli_explicit.db"
     proc = subprocess.run(
         [sys.executable, str(INIT_DATA_PY), "--db", str(db_explicit),
          "--questions-json", str(QJSON), *id_map_arg],
-        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+        cwd=str(tmp_path), capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, f"CLI 显式题库失败:\n{proc.stdout}\n{proc.stderr}"
     assert "数据初始化成功！" in proc.stdout
     _assert_clean(db_explicit, "CLI 显式题库")
@@ -261,7 +262,7 @@ def test_cli_questions_json_and_default_lookup(tmp_path):
     db_default = tmp_path / "sub" / "cli_default.db"
     proc = subprocess.run(
         [sys.executable, str(INIT_DATA_PY), "--db", str(db_default), *id_map_arg],
-        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+        cwd=str(tmp_path), capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, f"CLI 默认题库失败:\n{proc.stdout}\n{proc.stderr}"
     _assert_clean(db_default, "CLI 默认题库")
     if ref_q is not None:
@@ -273,7 +274,7 @@ def test_cli_questions_json_and_default_lookup(tmp_path):
     proc = subprocess.run(
         [sys.executable, str(INIT_DATA_PY), "--db", str(db_missing),
          "--questions-json", str(tmp_path / "no_such_questions.json"), *id_map_arg],
-        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+        cwd=str(tmp_path), capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 1, f"显式题库缺失应失败:\n{proc.stdout}\n{proc.stderr}"
     assert "题库文件不存在" in proc.stdout, proc.stdout
     assert not db_missing.exists(), "题库缺失时不应产生目标库"
