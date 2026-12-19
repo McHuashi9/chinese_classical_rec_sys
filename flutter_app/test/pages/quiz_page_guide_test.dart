@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chinese_classical_rec_sys/engine/one_shot_guide.dart';
@@ -38,5 +39,17 @@ void main() {
     expect(find.text('第 5 步'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(kInitQuizGuideSeenKey), isTrue);
+  });
+
+  testWidgets('未回应引导就离开页面不写 seen：下次进入仍展示', (tester) async {
+    await pumpInitQuiz(tester);
+    expect(find.text('可回看原文对照'), findsOneWidget);
+
+    // 不点“跳过引导”也不点高亮入口，直接拆树模拟返回/离开页面。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(kInitQuizGuideSeenKey), isNull);
   });
 }

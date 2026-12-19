@@ -85,6 +85,8 @@ class _QuizPageState extends State<QuizPage> {
 
   @override
   void dispose() {
+    // 离开页面只移除浮层、不写 seen：只有“跳过引导”“知道了”或点中被高亮入口
+    // 才算已读；未回应就退出时下次进入仍会展示，避免误触返回永久丢引导。
     _quizGuide.dismiss();
     // 初始化按篇模式使用共享答案表和共享题组内存，不由本页释放。
     if (!widget.isInitPart && !_ownershipTransferred) {
