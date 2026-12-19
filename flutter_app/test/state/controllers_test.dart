@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,8 +9,10 @@ import 'package:chinese_classical_rec_sys/state/settings_controller.dart';
 import 'package:chinese_classical_rec_sys/state/reading_controller.dart';
 import 'package:chinese_classical_rec_sys/state/user_controller.dart';
 import 'package:chinese_classical_rec_sys/state/coordinator.dart';
+import 'package:chinese_classical_rec_sys/engine/app_logger.dart';
 import 'package:chinese_classical_rec_sys/engine/read_tracker.dart';
 import 'package:chinese_classical_rec_sys/engine/algorithm_constants.dart';
+import 'package:chinese_classical_rec_sys/engine/remote_db_sync.dart';
 import 'package:chinese_classical_rec_sys/engine/text_repository.dart';
 import 'package:chinese_classical_rec_sys/models/text.dart';
 import 'package:chinese_classical_rec_sys/models/user.dart';
@@ -61,6 +65,47 @@ class _FakeTextRepository implements TextRepository {
 
   @override
   List<ChineseText> get texts => summaries;
+}
+
+/// 远程同步器替身：记录调用顺序并控制下载结果，不触网、不写库。
+class _FakeRemoteDbSync extends RemoteDbSync {
+  _FakeRemoteDbSync(SharedPreferences prefs, String dbDirPath)
+      : super(prefs, dbDirPath);
+
+  String? downloadResult;
+  String? commitVersionError;
+  final List<String> calls = <String>[];
+  final List<String> committedVersions = <String>[];
+  int markSyncedCalls = 0;
+  int markCheckedCalls = 0;
+
+  @override
+  Future<String?> trySyncFromRelease({
+    required String remoteVersion,
+    required String downloadUrl,
+  }) async {
+    calls.add('trySyncFromRelease:$remoteVersion:$downloadUrl');
+    return downloadResult;
+  }
+
+  @override
+  Future<void> commitVersion(String version) async {
+    calls.add('commitVersion:$version');
+    if (commitVersionError != null) throw StateError(commitVersionError!);
+    committedVersions.add(version);
+  }
+
+  @override
+  Future<void> markSynced() async {
+    calls.add('markSynced');
+    markSyncedCalls++;
+  }
+
+  @override
+  Future<void> markChecked() async {
+    calls.add('markChecked');
+    markCheckedCalls++;
+  }
 }
 
 /// 构造真实视图侧分页器：分页算法经状态层测试验证，状态层本身不依赖排版度量。
@@ -710,10 +755,231 @@ void main() {
       coord.applyReadingEffect();
       expect(readTracker.isTextRead(1), isFalse,
           reason: '写库失败不得置已读（否则本会话内守卫会拦掉补记）');
+      expect(settingsCtrl.error, '阅读记录写入失败，请稍后重试');
 
       tracker.readOk = true;
       coord.applyReadingEffect();
       expect(readTracker.isTextRead(1), isTrue, reason: '下次结算应补记成功');
+      expect(settingsCtrl.error, isNull, reason: '补记成功后清掉旧错误提示');
+    });
+  });
+
+  group('AppCoordinator.applyReadingEffect 分支', () {
+    late NavigationController navCtrl;
+    late SettingsController settingsCtrl;
+    late ReadTracker readTracker;
+    late ReadingController readingCtrl;
+    late UserController userCtrl;
+    late AppCoordinator coord;
+    late List<String> logs;
+
+    setUp(() {
+      navCtrl = NavigationController();
+      settingsCtrl = SettingsController();
+      readTracker = ReadTracker();
+      readingCtrl = ReadingController(readTracker);
+      userCtrl = UserController();
+      coord = AppCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+      );
+      logs = <String>[];
+      AppLogger().sinkOverride = (level, message) => logs.add('$level:$message');
+    });
+
+    tearDown(() {
+      AppLogger().sinkOverride = null;
+      coord.dispose();
+    });
+
+    void loadText({int charCount = 20}) {
+      readingCtrl.loadText(
+        ChineseText(
+          id: 1,
+          title: '岳阳楼记',
+          author: '范仲淹',
+          dynasty: '宋',
+          content: '庆历四年春',
+          charCount: charCount,
+        ),
+        autoStart: false,
+      );
+    }
+
+    test('同步窗口内跳过并记诊断日志', () {
+      loadText();
+      coord.syncing.value = true;
+      coord.applyReadingEffect();
+      expect(logs.join('\n'), contains('applyReadingEffect 跳过: 数据同步窗口'));
+      expect(readTracker.isTextRead(1), isFalse);
+    });
+
+    test('缺用户时按阅读状态不完整跳过', () {
+      loadText();
+      coord.applyReadingEffect();
+      expect(logs.join('\n'), contains('applyReadingEffect 跳过: 阅读状态不完整'));
+      expect(logs.join('\n'), contains('has_user=false'));
+      expect(readTracker.isTextRead(1), isFalse);
+    });
+
+    test('已读篇目跳过重复应用', () {
+      loadText();
+      userCtrl.initTracker(_ReadEffectTracker()..readOk = true);
+      userCtrl.setUser(User.allocate(calloc));
+      readTracker.markEffectApplied(1);
+      coord.applyReadingEffect();
+      expect(logs.join('\n'), contains('applyReadingEffect 跳过: 已应用 text_id=1'));
+      expect(settingsCtrl.error, isNull);
+    });
+
+    test('未达最低时长跳过并记录阈值信息', () {
+      loadText(charCount: 1500); // 1500 / 150 * 60 = 600s
+      userCtrl.initTracker(_ReadEffectTracker()..readOk = true);
+      userCtrl.setUser(User.allocate(calloc));
+      coord.applyReadingEffect();
+      expect(logs.join('\n'), contains('applyReadingEffect 跳过: 未达最低时长'));
+      expect(logs.join('\n'), contains('threshold=600.0'));
+      expect(readTracker.isTextRead(1), isFalse);
+    });
+
+    test('charCount=0 时按 30s 兜底阈值判定', () {
+      loadText(charCount: 0);
+      userCtrl.initTracker(_ReadEffectTracker()..readOk = true);
+      userCtrl.setUser(User.allocate(calloc));
+      coord.applyReadingEffect();
+      expect(logs.join('\n'), contains('threshold=30.0'));
+    });
+
+    testWidgets('达阈值写库成功：标记已读并记成功日志', (tester) async {
+      loadText(); // charCount=20 → 8s
+      userCtrl.initTracker(_ReadEffectTracker()..readOk = true);
+      userCtrl.setUser(User.allocate(calloc));
+      readingCtrl.startTimer();
+      await tester.pump(const Duration(seconds: 9));
+      readingCtrl.pauseTimer();
+
+      coord.applyReadingEffect();
+      expect(readTracker.isTextRead(1), isTrue);
+      expect(logs.join('\n'), contains('applyReadingEffect 成功 text_id=1'));
+      expect(settingsCtrl.error, isNull);
+    });
+
+    testWidgets('写库返回 false：不置已读并记警告', (tester) async {
+      loadText();
+      // 未注入 tracker：applyReadEffect 返回 false（用户状态更新被拒绝）。
+      userCtrl.setUser(User.allocate(calloc));
+      readingCtrl.startTimer();
+      await tester.pump(const Duration(seconds: 9));
+      readingCtrl.pauseTimer();
+
+      coord.applyReadingEffect();
+      expect(readTracker.isTextRead(1), isFalse);
+      expect(logs.join('\n'), contains('applyReadingEffect 失败: 用户状态更新被拒绝'));
+      expect(settingsCtrl.error, isNull);
+    });
+  });
+
+  group('AppCoordinator.remoteSyncDb 分支', () {
+    late NavigationController navCtrl;
+    late SettingsController settingsCtrl;
+    late ReadTracker readTracker;
+    late ReadingController readingCtrl;
+    late UserController userCtrl;
+    late AppCoordinator coord;
+    late SharedPreferences prefs;
+    late Directory workDir;
+    late List<String> logs;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      prefs = await SharedPreferences.getInstance();
+      workDir = Directory.systemTemp.createTempSync('coord_sync_branch');
+      navCtrl = NavigationController();
+      settingsCtrl = SettingsController();
+      readTracker = ReadTracker();
+      readingCtrl = ReadingController(readTracker);
+      userCtrl = UserController();
+      coord = AppCoordinator(
+        navCtrl: navCtrl,
+        settingsCtrl: settingsCtrl,
+        readingCtrl: readingCtrl,
+        userCtrl: userCtrl,
+        readTracker: readTracker,
+      );
+      logs = <String>[];
+      AppLogger().sinkOverride = (level, message) => logs.add('$level:$message');
+    });
+
+    tearDown(() {
+      AppLogger().sinkOverride = null;
+      coord.dispose();
+      try {
+        workDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    _FakeRemoteDbSync attachFakeSync({String? downloadResult}) {
+      final sync = _FakeRemoteDbSync(prefs, workDir.path)
+        ..downloadResult = downloadResult;
+      coord.initRemoteDbSync(prefs, workDir.path, remoteDbSync: sync);
+      return sync;
+    }
+
+    test('远端版本或下载地址缺失：跳过且不调用同步器', () async {
+      final sync = attachFakeSync(downloadResult: '${workDir.path}/tmp.db');
+      await coord.remoteSyncDb();
+      await coord.remoteSyncDb(remoteVersion: '20990101-deadbeef');
+      await coord.remoteSyncDb(downloadUrl: 'http://example.com/classical.db');
+      expect(
+        logs.where((l) => l.contains('remoteSyncDb 跳过: 远端版本或下载地址为空')).length,
+        3,
+      );
+      expect(sync.calls, isEmpty);
+      expect(settingsCtrl.error, isNull);
+    });
+
+    test('同步器未初始化：跳过并记诊断日志', () async {
+      await coord.remoteSyncDb(
+        remoteVersion: '20990101-deadbeef',
+        downloadUrl: 'http://example.com/classical.db',
+      );
+      expect(logs.join('\n'), contains('remoteSyncDb 跳过: 远程同步器未初始化'));
+    });
+
+    test('下载阶段无产物：不写版本、不置冷却、不提示更新', () async {
+      final sync = attachFakeSync(downloadResult: null);
+      await coord.remoteSyncDb(
+        remoteVersion: '20990101-deadbeef',
+        downloadUrl: 'http://example.com/classical.db',
+      );
+      expect(sync.calls, [
+        'trySyncFromRelease:20990101-deadbeef:http://example.com/classical.db',
+      ]);
+      expect(logs.join('\n'), contains('remoteSyncDb 跳过: 下载阶段未产生待替换文件'));
+      expect(sync.committedVersions, isEmpty);
+      expect(sync.markSyncedCalls, 0);
+      expect(sync.markCheckedCalls, 0);
+      expect(settingsCtrl.notice, isNull);
+    });
+
+    test('引擎未就绪：清理待替换文件，不写版本与冷却', () async {
+      final tmp = File('${workDir.path}/classical.db.tmp')
+        ..writeAsStringSync('downloaded');
+      final sync = attachFakeSync(downloadResult: tmp.path);
+      await coord.remoteSyncDb(
+        remoteVersion: '20990101-deadbeef',
+        downloadUrl: 'http://example.com/classical.db',
+      );
+      expect(tmp.existsSync(), isFalse, reason: '引擎未就绪时应清理下载产物');
+      expect(logs.join('\n'), contains('remoteSyncDb 失败: 引擎与内容路径未就绪'));
+      expect(sync.committedVersions, isEmpty);
+      expect(sync.markSyncedCalls, 0);
+      expect(sync.markCheckedCalls, 0);
+      expect(settingsCtrl.error, isNull);
+      expect(settingsCtrl.notice, isNull);
     });
   });
 }

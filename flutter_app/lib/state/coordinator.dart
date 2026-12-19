@@ -482,7 +482,7 @@ class AppCoordinator {
       return;
     }
     if (_bridge == null || !isInitialized || _contentPathAfterSync == null) {
-      AppLogger().error('remoteSyncDb 失败: 引擎/内容路径未就绪 bridge=${_bridge != null} '
+      AppLogger().error('remoteSyncDb 失败: 引擎与内容路径未就绪 bridge=${_bridge != null} '
           'initialized=$isInitialized has_path=${_contentPathAfterSync != null}');
       _deleteFile(tmpPath);
       return;
